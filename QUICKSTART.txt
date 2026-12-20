@@ -1,0 +1,10 @@
+Wayfarer Atlas（行者图志）完整最终版快速启动指南
+=================================================
+
+1. 解压后进入 wayfarer-atlas 文件夹。
+2. 在文件夹空白处右键 -> “在终端中打开”（或打开 PowerShell 后 cd 到此目录）。
+3. 依次执行：
+   npm install
+   npm run dev
+4. 浏览器打开 http://localhost:5173/ 即可完整体验全部 5 大模块与 BYOK 设置同步中心！
+5. 如需免费部署到 GitHub Pages 并在 iPhone/iPad 安装为独立 App，请查看 README.md。
