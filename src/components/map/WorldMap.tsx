@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+﻿import React, { useEffect, useMemo } from 'react';
 import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { LocateFixed, Layers } from 'lucide-react';
@@ -7,7 +7,7 @@ import { useAppStore } from '../../stores/useAppStore';
 
 const TILE_CONFIG: Record<MapLayerStyle, { url: string; attribution: string; label: string }> = {
   standard: {
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '&copy; OpenStreetMap &copy; CARTO',
     label: '标准',
   },
@@ -17,12 +17,12 @@ const TILE_CONFIG: Record<MapLayerStyle, { url: string; attribution: string; lab
     label: '卫星',
   },
   terrain: {
-    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
     attribution: '&copy; OpenTopoMap',
     label: '地形',
   },
   dark: {
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
     attribution: '&copy; OpenStreetMap &copy; CARTO',
     label: '深色',
   },
@@ -258,3 +258,4 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints }) =>
     </div>
   );
 };
+
