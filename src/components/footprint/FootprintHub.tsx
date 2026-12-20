@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+﻿import React, { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Camera,
@@ -50,7 +50,7 @@ interface MediaThumbListProps {
 const MediaThumbList: React.FC<MediaThumbListProps> = ({ mediaIds, onPreview }) => {
   const assets =
     useLiveQuery(
-      () => (mediaIds.length ? db.mediaAssets.where('id').anyOf(mediaIds).toArray() : Promise.resolve([])),
+      () => (mediaIds.length ? db.mediaAssets.where('id').anyOf(mediaIds).toArray() : Promise.resolve([] as MediaAsset[])),
       [mediaIds.join(',')]
     ) ?? [];
   const [urls, setUrls] = useState<Record<string, string>>({});
@@ -839,3 +839,4 @@ export const FootprintHub: React.FC<FootprintHubProps> = ({
     </div>
   );
 };
+
