@@ -109,7 +109,6 @@ export const AppShell: React.FC = () => {
       () => db.packingItems.where('tripId').equals(activeTripId).toArray(),
       [activeTripId]
     ) ?? [];
-  const survivalCards = useLiveQuery(() => db.survivalCards.toArray(), []) ?? [];
   const memoryAnchors = useLiveQuery(() => db.memoryAnchors.toArray(), []) ?? [];
 
   const selectedPoi = pois.find((p) => p.id === selectedPoiId) ?? null;
@@ -275,7 +274,7 @@ export const AppShell: React.FC = () => {
         trip={trip}
         trips={trips}
         tickets={tickets}
-        survivalCards={survivalCards}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
     );
   };
