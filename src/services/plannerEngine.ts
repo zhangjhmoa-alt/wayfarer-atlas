@@ -107,7 +107,6 @@ export function optimizeDayItemsOrder(items: ItineraryItem[], poiMap: Map<string
     result.push(remaining.splice(bestIdx, 1)[0]);
   }
 
-  // 重新顺延时间槽
   const baseTimes = items.map((i) => ({ startTime: i.startTime, endTime: i.endTime }));
   return result.map((item, idx) => ({
     ...item,
@@ -122,22 +121,68 @@ export function estimateLegDistanceKm(a?: POI, b?: POI): number | null {
   return Number(haversineKm(a.coords, b.coords).toFixed(1));
 }
 
-// 内置热门城市示范点池（0 成本离线/无 Key 自动规划使用）
-const BUILTIN_CITY_PACKS: Record<
-  string,
-  {
-    country: string;
-    spots: { zh: string; en: string; lat: number; lng: number; cat: POI['category']; tag: string; food?: boolean }[];
-  }
-> = {
+interface CitySpotSeed {
+  zh: string;
+  en: string;
+  lat: number;
+  lng: number;
+  cat: POI['category'];
+  tag: string;
+  costJpy?: number;
+  signature?: string;
+}
+
+// 升级版城市核心地标 + 3 选美食 + 3 选酒店池（覆盖核心地标与溢出备选池）
+const BUILTIN_CITY_PACKS: Record<string, { country: string; spots: CitySpotSeed[] }> = {
   东京: {
     country: '日本',
     spots: [
-      { zh: '浅草寺 & 仲见世通', en: 'Senso-ji Temple', lat: 35.7148, lng: 139.7967, cat: 'attraction', tag: '地标必去' },
-      { zh: '涩谷 SKY 展望台', en: 'Shibuya Sky', lat: 35.6585, lng: 139.7022, cat: 'attraction', tag: '日落绝景' },
-      { zh: '筑地场外市场海鲜丼', en: 'Tsukiji Outer Market', lat: 35.6655, lng: 139.7707, cat: 'food', tag: '本地口碑美食', food: true },
-      { zh: '银座篝 鸡白汤拉面', en: 'Ginza Kagari Ramen', lat: 35.6716, lng: 139.7614, cat: 'food', tag: '米其林必比登', food: true },
-      { zh: '新宿格拉斯丽酒店', en: 'Hotel Gracery Shinjuku', lat: 35.6955, lng: 139.7019, cat: 'hotel', tag: '交通零换乘' },
+      { zh: '浅草寺 & 仲见世通', en: 'Senso-ji Temple', lat: 35.7148, lng: 139.7967, cat: 'attraction', tag: '经典必去地标' },
+      { zh: '涩谷 SKY 展望台', en: 'Shibuya Sky', lat: 35.6585, lng: 139.7022, cat: 'attraction', tag: '日落绝景机位' },
+      { zh: '明治神宫 & 原宿表参道', en: 'Meiji Jingu Shrine', lat: 35.6764, lng: 139.6993, cat: 'attraction', tag: '都市森林神社' },
+      { zh: '东京塔 & 芝公园', en: 'Tokyo Tower', lat: 35.6586, lng: 139.7454, cat: 'attraction', tag: '经典夜景地标' },
+      { zh: 'teamLab Planets 丰洲', en: 'teamLab Planets', lat: 35.6491, lng: 139.7898, cat: 'attraction', tag: '沉浸式艺术展·雨天友好' },
+      { zh: '上野公园 & 东京国立博物馆', en: 'Ueno Park', lat: 35.7153, lng: 139.7745, cat: 'attraction', tag: '文化艺术备选' },
+      { zh: '筑地场外市场海鲜丼', en: 'Tsukiji Outer Market', lat: 35.6655, lng: 139.7707, cat: 'food', tag: '本地口碑早餐', costJpy: 2400, signature: '海胆金枪鱼三色丼' },
+      { zh: '银座篝 鸡白汤拉面', en: 'Ginza Kagari Ramen', lat: 35.6716, lng: 139.7614, cat: 'food', tag: '米其林必比登', costJpy: 1600, signature: '松露鸡白汤荞麦面' },
+      { zh: '叙叙苑 晴空塔景烧肉', en: 'Jojoen Yakiniku', lat: 35.7101, lng: 139.8107, cat: 'food', tag: '午市超高性价比', costJpy: 3800, signature: '午市和牛拼盘定食' },
+      { zh: '浅草今半 百年寿喜烧', en: 'Asakusa Imahan', lat: 35.7128, lng: 139.7932, cat: 'food', tag: '百年老铺必吃', costJpy: 6800, signature: '特上黑毛和牛寿喜烧' },
+      { zh: '新宿格拉斯丽酒店', en: 'Hotel Gracery Shinjuku', lat: 35.6955, lng: 139.7019, cat: 'hotel', tag: '交通枢纽零换乘', costJpy: 21000 },
+      { zh: '浅草东武酒店', en: 'Asakusa Tobu Hotel', lat: 35.7119, lng: 139.7975, cat: 'hotel', tag: '超高性价比首选', costJpy: 15800 },
+      { zh: '银座三井花园普米尔', en: 'Mitsui Garden Ginza Premier', lat: 35.6675, lng: 139.7634, cat: 'hotel', tag: '轻奢高空塔景', costJpy: 34000 },
+    ],
+  },
+  京都: {
+    country: '日本',
+    spots: [
+      { zh: '清水寺 & 二年坂三年坂', en: 'Kiyomizu-dera Temple', lat: 34.9949, lng: 135.7850, cat: 'attraction', tag: '世界遗产必去' },
+      { zh: '伏见稻荷大社千本鸟居', en: 'Fushimi Inari Taisha', lat: 34.9671, lng: 135.7727, cat: 'attraction', tag: '24h开放地标' },
+      { zh: '岚山竹林 & 渡月桥', en: 'Arashiyama Bamboo Grove', lat: 35.0170, lng: 135.6713, cat: 'attraction', tag: '自然山水精华' },
+      { zh: '金阁寺（鹿苑寺）', en: 'Kinkaku-ji', lat: 35.0394, lng: 135.7292, cat: 'attraction', tag: '经典金箔阁楼' },
+      { zh: '祇园花见小路 & 鸭川', en: 'Gion & Kamogawa', lat: 35.0037, lng: 135.7750, cat: 'attraction', tag: '傍晚散步绝佳' },
+      { zh: '永观堂 / 南禅寺', en: 'Nanzen-ji Temple', lat: 35.0112, lng: 135.7937, cat: 'attraction', tag: '小众清幽备选' },
+      { zh: '京都胜牛 炸牛排', en: 'Gyukatsu Kyoto Katsugyu', lat: 35.0038, lng: 135.7690, cat: 'food', tag: '本地人常去', costJpy: 2100, signature: '半熟沙朗炸牛排定食' },
+      { zh: '弘烧肉 先斗町店', en: 'Yakiniku Hiro Pontocho', lat: 35.0063, lng: 135.7711, cat: 'food', tag: '鸭川夜景和牛', costJpy: 5200, signature: '京之肉厚切拼盘' },
+      { zh: '中村藤吉 京都站抹茶', en: 'Nakamura Tokichi', lat: 34.9858, lng: 135.7588, cat: 'food', tag: '宇治抹茶名店', costJpy: 1500, signature: '生茶果冻抹茶芭菲' },
+      { zh: '京都站格兰比亚大酒店', en: 'Hotel Granvia Kyoto', lat: 34.9856, lng: 135.7595, cat: 'hotel', tag: '车站上盖零步行', costJpy: 24000 },
+      { zh: '四条河原町 Sequence 酒店', en: 'sequence KYOTO GOJO', lat: 34.9963, lng: 135.7597, cat: 'hotel', tag: '设计感高性价比', costJpy: 14500 },
+      { zh: '京都柏悦 / 东山精品町屋', en: 'Higashiyama Boutique Machiya', lat: 34.9990, lng: 135.7805, cat: 'hotel', tag: '轻奢古韵体验', costJpy: 46000 },
+    ],
+  },
+  大阪: {
+    country: '日本',
+    spots: [
+      { zh: '大阪城天守阁', en: 'Osaka Castle', lat: 34.6873, lng: 135.5262, cat: 'attraction', tag: '历史地标必去' },
+      { zh: '道顿堀 & 心斋桥筋', en: 'Dotonbori & Shinsaibashi', lat: 34.6687, lng: 135.5013, cat: 'attraction', tag: '美食夜景核心' },
+      { zh: '梅田蓝天大厦空中庭园', en: 'Umeda Sky Building', lat: 34.7052, lng: 135.4897, cat: 'attraction', tag: '360° 城市夜景' },
+      { zh: '日本环球影城 USJ', en: 'Universal Studios Japan', lat: 34.6654, lng: 135.4323, cat: 'attraction', tag: '全天主题乐园' },
+      { zh: '通天阁 & 新世界', en: 'Tsutenkaku & Shinsekai', lat: 34.6525, lng: 135.5063, cat: 'attraction', tag: '昭和复古备选' },
+      { zh: '蟹道乐 道顿堀本店', en: 'Kani Doraku Honten', lat: 34.6689, lng: 135.5019, cat: 'food', tag: '招牌帝王蟹怀石', costJpy: 5500, signature: '午市松叶蟹全宴' },
+      { zh: '美津之 大阪烧', en: 'Mizuno Okonomiyaki', lat: 34.6684, lng: 135.5028, cat: 'food', tag: '米其林必比登', costJpy: 1700, signature: '山药泥海鲜大阪烧' },
+      { zh: '黑门市场现烤和牛海鲜', en: 'Kuromon Ichiba Market', lat: 34.6655, lng: 135.5065, cat: 'food', tag: '逛吃必打卡', costJpy: 2600, signature: '现烤帆立贝 + 神户牛串' },
+      { zh: '难波十字酒店 Cross Hotel', en: 'Cross Hotel Osaka', lat: 34.6698, lng: 135.5011, cat: 'hotel', tag: '道顿堀步行1分钟', costJpy: 22500 },
+      { zh: '心斋桥相铁 Fresa Inn', en: 'Sotetsu Fresa Inn Shinsaibashi', lat: 34.6744, lng: 135.5022, cat: 'hotel', tag: '极致性价比', costJpy: 12800 },
+      { zh: '大阪康莱德酒店', en: 'Conrad Osaka', lat: 34.6937, lng: 135.4937, cat: 'hotel', tag: '云端轻奢全景', costJpy: 52000 },
     ],
   },
   奈良: {
@@ -145,32 +190,28 @@ const BUILTIN_CITY_PACKS: Record<
     spots: [
       { zh: '奈良公园 & 东大寺', en: 'Nara Park & Todai-ji', lat: 34.6851, lng: 135.8430, cat: 'attraction', tag: '小鹿与世界遗产' },
       { zh: '春日大社', en: 'Kasuga Taisha', lat: 34.6814, lng: 135.8484, cat: 'attraction', tag: '千盏石灯笼' },
-      { zh: '志津香 奈良釜饭', en: 'Shizuka Kamameshi', lat: 34.6836, lng: 135.8332, cat: 'food', tag: '小红书高赞必吃', food: true },
-    ],
-  },
-  神户: {
-    country: '日本',
-    spots: [
-      { zh: '北野异人馆街', en: 'Kitano Ijinkan', lat: 34.7011, lng: 135.1897, cat: 'attraction', tag: '西洋复古建筑' },
-      { zh: '神户港美利坚公园', en: 'Kobe Harborland', lat: 34.6815, lng: 135.1867, cat: 'attraction', tag: '海滨夜景' },
-      { zh: 'Steakland 神户牛午市', en: 'Steakland Kobe', lat: 34.6939, lng: 135.1924, cat: 'food', tag: '高性价比和牛', food: true },
+      { zh: '若草山日落草坪', en: 'Mount Wakakusa', lat: 34.6911, lng: 135.8536, cat: 'attraction', tag: '绝美俯瞰备选' },
+      { zh: '志津香 奈良釜饭', en: 'Shizuka Kamameshi', lat: 34.6836, lng: 135.8332, cat: 'food', tag: '小红书高赞必吃', costJpy: 1900, signature: '奈良七种釜饭' },
+      { zh: '中谷堂 现捣艾草麻薯', en: 'Nakatanidou Mochi', lat: 34.6816, lng: 135.8294, cat: 'food', tag: '高速捣麻薯名店', costJpy: 600, signature: '热乎红豆艾草麻薯' },
+      { zh: '面闘庵 福袋乌冬面', en: 'Mentouan Udon', lat: 34.6812, lng: 135.8299, cat: 'food', tag: '网红创意乌冬', costJpy: 1300, signature: '豆皮福袋乌冬面' },
+      { zh: '奈良 JW 万豪酒店', en: 'JW Marriott Nara', lat: 34.6850, lng: 135.8050, cat: 'hotel', tag: '轻奢度假首选', costJpy: 38000 },
+      { zh: '近铁奈良站前皮亚扎酒店', en: 'Piazza Hotel Nara', lat: 34.6810, lng: 135.8185, cat: 'hotel', tag: '交通便利性价比', costJpy: 13500 },
+      { zh: '奈良百年历史饭店 Nara Hotel', en: 'Nara Hotel', lat: 34.6801, lng: 135.8336, cat: 'hotel', tag: '皇室复古风', costJpy: 29000 },
     ],
   },
   首尔: {
     country: '韩国',
     spots: [
-      { zh: '景福宫 & 北村韩屋村', en: 'Gyeongbokgung Palace', lat: 37.5796, lng: 126.9770, cat: 'attraction', tag: '历史地标' },
+      { zh: '景福宫 & 北村韩屋村', en: 'Gyeongbokgung Palace', lat: 37.5796, lng: 126.9770, cat: 'attraction', tag: '历史地标必去' },
       { zh: '圣水洞买手店与咖啡街', en: 'Seongsu-dong', lat: 37.5445, lng: 127.0560, cat: 'shop', tag: '潮流必逛' },
-      { zh: '广藏市场绿豆煎饼', en: 'Gwangjang Market', lat: 37.5701, lng: 126.9996, cat: 'food', tag: 'Netflix/Naver高分', food: true },
-      { zh: '明洞 L7 乐天酒店', en: 'L7 Myeongdong', lat: 37.5610, lng: 126.9863, cat: 'hotel', tag: '极致性价比' },
-    ],
-  },
-  曼谷: {
-    country: '泰国',
-    spots: [
-      { zh: '大皇宫 & 郑王庙', en: 'Wat Arun & Grand Palace', lat: 13.7437, lng: 100.4889, cat: 'attraction', tag: '湄南河轮渡必去' },
-      { zh: '朱拉隆功大学美食街', en: 'Banthat Thong Road', lat: 13.7429, lng: 100.5232, cat: 'food', tag: '必比登云集', food: true },
-      { zh: 'ICONSIAM 暹罗天地', en: 'ICONSIAM', lat: 13.7267, lng: 100.5105, cat: 'shop', tag: '室内水上市场·雨天友好' },
+      { zh: 'N 首尔塔南山夜景', en: 'N Seoul Tower', lat: 37.5512, lng: 126.9882, cat: 'attraction', tag: '浪漫夜景地标' },
+      { zh: '汉南洞设计师街区', en: 'Hannam-dong', lat: 37.5347, lng: 127.0025, cat: 'shop', tag: '时髦备选街区' },
+      { zh: '广藏市场绿豆煎饼', en: 'Gwangjang Market', lat: 37.5701, lng: 126.9996, cat: 'food', tag: 'Netflix/Naver高分', costJpy: 1400, signature: '生拌牛肉 + 绿豆煎饼' },
+      { zh: '土俗村参鸡汤', en: 'Tosokchon Samgyetang', lat: 37.5776, lng: 126.9715, cat: 'food', tag: '景福宫旁老字号', costJpy: 2100, signature: '乌骨鸡人参鸡汤' },
+      { zh: '陈玉华一只鸡', en: 'Jin Ok-hwa Dakhanmari', lat: 37.5705, lng: 127.0059, cat: 'food', tag: '东大门必吃排队长龙', costJpy: 1800, signature: '蒜香鸡汤锅 + 年糕' },
+      { zh: '明洞 L7 乐天酒店', en: 'L7 Myeongdong', lat: 37.5610, lng: 126.9863, cat: 'hotel', tag: '极致性价比', costJpy: 16500 },
+      { zh: '弘大 RYSE 傲途格精选', en: 'RYSE Autograph Collection', lat: 37.5540, lng: 126.9207, cat: 'hotel', tag: '潮流夜生活中心', costJpy: 24500 },
+      { zh: '首尔四季酒店', en: 'Four Seasons Seoul', lat: 37.5706, lng: 126.9754, cat: 'hotel', tag: '顶级轻奢体验', costJpy: 58000 },
     ],
   },
 };
@@ -184,7 +225,13 @@ function readByokLlmConfig(): { provider: string; apiKey: string; model: string 
     return {
       provider: parsed.llmProvider || 'gemini',
       apiKey: parsed.llmApiKey.trim(),
-      model: parsed.llmModel || (parsed.llmProvider === 'deepseek' ? 'deepseek-chat' : parsed.llmProvider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.0-flash'),
+      model:
+        parsed.llmModel ||
+        (parsed.llmProvider === 'deepseek'
+          ? 'deepseek-chat'
+          : parsed.llmProvider === 'openai'
+          ? 'gpt-4o-mini'
+          : 'gemini-2.0-flash'),
     };
   } catch {
     return null;
@@ -207,7 +254,7 @@ export async function generateSmartTripPlan(
       const llmRes = await tryGenerateViaByokLlm(prefs, byok);
       if (llmRes) return llmRes;
     } catch {
-      // BYOK 调用失败或跨域限制时自动平滑降级到本地智能引擎，确保 100% 可用
+      // BYOK 异常时自动平滑降级到本地双阶段智能引擎
     }
   }
 
@@ -219,8 +266,12 @@ async function tryGenerateViaByokLlm(
   cfg: { provider: string; apiKey: string; model: string }
 ): Promise<GeneratedPlanOutput | null> {
   const citySummary = prefs.cities.map((c) => `${c.name}${c.days}天`).join(' → ');
-  const prompt = `你是资深旅行规划师。请为「${citySummary}」（${prefs.startDate}出发，${prefs.travelers}人，预算偏好：${prefs.budgetStyle}，兴趣：${prefs.interests.join('、')}）输出严格 JSON（不要 markdown 代码块），结构：
-{"title":"行程标题","pois":[{"id":"poi-ai-1","city":"城市","country":"国家","category":"attraction|food|hotel|shop","zh":"中文名","en":"English Name","lat":35.0,"lng":135.0,"address":"地址","hours":"09:00-18:00","highlight":"推荐理由与必点菜/必看点","costJpy":2000}],"days":[{"dayIndex":0,"city":"城市","themeTitle":"主题","items":[{"startTime":"09:30","endTime":"11:30","poiId":"poi-ai-1","note":"贴士"}]}]}`;
+  const prompt = `你是资深双阶段旅行规划师。请为「${citySummary}」（${prefs.startDate}出发，${prefs.travelers}人，预算偏好：${prefs.budgetStyle}，兴趣：${prefs.interests.join('、')}）完成两阶段编排并输出严格 JSON（不要 markdown 代码块）：
+1) 尽量覆盖每城核心必去地标，放不进正日程的优质景点放入 backupPoiIds；
+2) 每顿正餐提供 3 个可选餐厅 ID（alternativePoiIds）；
+3) 每座城市提供 3 个不同档次的可选酒店（category="hotel"）。
+JSON 结构：
+{"title":"行程标题","pois":[{"id":"p1","city":"城市","country":"国家","category":"attraction|food|hotel|shop","zh":"中文名","en":"English Name","lat":35.0,"lng":135.0,"address":"地址","hours":"09:00-18:00","highlight":"推荐理由","costJpy":2000}],"backupPoiIds":["p9"],"days":[{"dayIndex":0,"city":"城市","themeTitle":"主题","items":[{"startTime":"09:30","endTime":"11:30","poiId":"p1","mealSlot":"lunch","alternativePoiIds":["p2","p3","p4"],"note":"贴士"}]}]}`;
 
   let text = '';
   if (cfg.provider === 'gemini') {
@@ -264,6 +315,7 @@ async function tryGenerateViaByokLlm(
   const cleaned = text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
   const parsed = JSON.parse(cleaned) as {
     title: string;
+    backupPoiIds?: string[];
     pois: Array<{
       id: string;
       city: string;
@@ -282,7 +334,14 @@ async function tryGenerateViaByokLlm(
       dayIndex: number;
       city: string;
       themeTitle: string;
-      items: Array<{ startTime: string; endTime: string; poiId: string; note?: string }>;
+      items: Array<{
+        startTime: string;
+        endTime: string;
+        poiId: string;
+        mealSlot?: 'lunch' | 'dinner';
+        alternativePoiIds?: string[];
+        note?: string;
+      }>;
     }>;
   };
 
@@ -296,7 +355,7 @@ async function tryGenerateViaByokLlm(
     coords: { lat: Number(p.lat) || 35.0, lng: Number(p.lng) || 135.7 },
     address: p.address || p.city,
     images: ['https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?w=800&q=80'],
-    tags: ['AI 严选', ...prefs.interests.slice(0, 2)],
+    tags: ['AI 双阶段严选', ...prefs.interests.slice(0, 2)],
     isBookmarked: true,
     openingHoursText: p.hours || '09:00 - 18:00',
     closedDays: [],
@@ -310,6 +369,24 @@ async function tryGenerateViaByokLlm(
             avgQueueMinutes: 20,
             menu: [{ nameZh: '招牌推荐套餐', price: { amount: p.costJpy || 2200, currency: 'JPY' }, isSignature: true }],
             socialPosts: [],
+          }
+        : undefined,
+    hotelInfo:
+      p.category === 'hotel'
+        ? {
+            amenities: {
+              elevator: true,
+              laundry: true,
+              luggageStorage: true,
+              airConditioning: true,
+              nearestSubwayMeters: 320,
+              nearestSubwayName: `${p.city}中心站`,
+              checkInTime: '15:00',
+              checkOutTime: '11:00',
+            },
+            avgCommuteMinutes: 15,
+            smartTag: 'AI 3选精选',
+            quotes: [{ platform: 'agoda', pricePerNight: { amount: p.costJpy || 19000, currency: 'JPY' }, updatedAt: prefs.startDate }],
           }
         : undefined,
   }));
@@ -328,13 +405,31 @@ async function tryGenerateViaByokLlm(
       startTime: it.startTime || '09:30',
       endTime: it.endTime || '11:30',
       poiId: idLookup.get(it.poiId) ?? newPois[0]?.id ?? '',
+      mealSlot: it.mealSlot,
+      alternativePoiIds: it.alternativePoiIds
+        ?.map((rawId) => idLookup.get(rawId))
+        .filter((x): x is string => Boolean(x)),
       note: it.note,
     })),
   }));
 
+  const cityHotelChoices: Record<string, string[]> = {};
+  const selectedCityHotels: Record<string, string> = {};
+  newPois
+    .filter((p) => p.category === 'hotel')
+    .forEach((h) => {
+      if (!cityHotelChoices[h.city]) cityHotelChoices[h.city] = [];
+      if (cityHotelChoices[h.city].length < 3) cityHotelChoices[h.city].push(h.id);
+      if (!selectedCityHotels[h.city]) selectedCityHotels[h.city] = h.id;
+    });
+
+  const backupAttractionIds = (parsed.backupPoiIds ?? [])
+    .map((rawId) => idLookup.get(rawId))
+    .filter((x): x is string => Boolean(x));
+
   const trip: Trip = {
     id: tripId,
-    title: parsed.title || `${citySummary} AI 高性价比定制线`,
+    title: parsed.title || `${citySummary} AI 双阶段定制线`,
     startDate: prefs.startDate,
     endDate: addDaysIso(prefs.startDate, Math.max(0, totalDays - 1)),
     travelers: prefs.travelers,
@@ -343,6 +438,9 @@ async function tryGenerateViaByokLlm(
     preferences: prefs,
     intercityOptions: buildAutoIntercity(prefs.cities),
     recommendedHotelIds: newPois.filter((p) => p.category === 'hotel').map((p) => p.id),
+    backupAttractionIds,
+    cityHotelChoices,
+    selectedCityHotels,
     days,
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -391,143 +489,258 @@ async function generateViaLocalSmartEngine(
   const tripId = `trip-smart-${Date.now()}`;
   const newPois: POI[] = [];
   const days: TripDay[] = [];
+  const backupAttractionIds: string[] = [];
+  const cityHotelChoices: Record<string, string[]> = {};
+  const selectedCityHotels: Record<string, string> = {};
   let runningDayIndex = 0;
 
   for (const citySpec of prefs.cities) {
     const cityName = citySpec.name.trim();
-    const matchedExisting = existingPois.filter((p) => p.city.includes(cityName) || cityName.includes(p.city));
+    const matchedExisting = existingPois.filter(
+      (p) => p.city.includes(cityName) || cityName.includes(p.city)
+    );
     const cityPois: POI[] = [...matchedExisting];
 
-    if (cityPois.length < 3) {
-      const pack = BUILTIN_CITY_PACKS[cityName];
-      if (pack) {
-        pack.spots.forEach((s, idx) => {
-          const poi: POI = {
-            id: `${tripId}-${cityName}-${idx}`,
-            city: cityName,
-            country: pack.country,
-            category: s.cat,
-            name: { zh: s.zh, en: s.en },
-            coords: { lat: s.lat, lng: s.lng },
-            address: `${cityName} 核心片区`,
-            images: ['https://images.unsplash.com/photo-1503899036084-c55cdd92da26?w=800&q=80'],
-            tags: [s.tag, 'AI 顺路推荐'],
-            isBookmarked: true,
-            openingHoursText: s.cat === 'hotel' ? '入住 15:00 / 退房 11:00' : '09:30 - 20:30',
-            closedDays: [],
-            ratings: [
-              { platform: 'google', label: 'Google 4.5', score: 4.5, maxScore: 5, isLocalBias: true },
-              { platform: 'xiaohongshu', label: '小红书高口碑', badge: s.tag, isLocalBias: false },
-            ],
-            highlights: [`${s.tag}，地理位置顺路且口碑稳定`],
-            pitfallWarnings: ['建议避开周末中午 12:00-13:30 高峰时段'],
-            foodInfo: s.food
+    const pack = BUILTIN_CITY_PACKS[cityName];
+    if (pack) {
+      pack.spots.forEach((s, idx) => {
+        if (cityPois.some((ep) => ep.name.zh === s.zh)) return;
+        const poi: POI = {
+          id: `${tripId}-${cityName}-${idx}`,
+          city: cityName,
+          country: pack.country,
+          category: s.cat,
+          name: { zh: s.zh, en: s.en },
+          coords: { lat: s.lat, lng: s.lng },
+          address: `${cityName} 核心片区`,
+          images: ['https://images.unsplash.com/photo-1503899036084-c55cdd92da26?w=800&q=80'],
+          tags: [s.tag, '双阶段AI严选'],
+          isBookmarked: true,
+          openingHoursText: s.cat === 'hotel' ? '入住 15:00 / 退房 11:00' : '09:30 - 20:30',
+          closedDays: [],
+          ratings: [
+            { platform: 'google', label: 'Google 4.6', score: 4.6, maxScore: 5, isLocalBias: true },
+            { platform: 'xiaohongshu', label: '小红书高口碑', badge: s.tag, isLocalBias: false },
+          ],
+          highlights: [`${s.tag}，地理位置顺路且口碑稳定`],
+          pitfallWarnings: ['建议避开周末中午 12:00-13:30 高峰时段'],
+          foodInfo:
+            s.cat === 'food'
               ? {
-                  avgCostPerPerson: { amount: 2100, currency: 'JPY' },
+                  avgCostPerPerson: { amount: s.costJpy || 2100, currency: 'JPY' },
                   avgQueueMinutes: 20,
-                  menu: [{ nameZh: '全网强推招牌菜', price: { amount: 1850, currency: 'JPY' }, isSignature: true }],
+                  menu: [
+                    {
+                      nameZh: s.signature || '全网强推招牌菜',
+                      price: { amount: s.costJpy || 1850, currency: 'JPY' },
+                      isSignature: true,
+                    },
+                  ],
                   socialPosts: [],
                 }
               : undefined,
-            hotelInfo:
-              s.cat === 'hotel'
-                ? {
-                    amenities: {
-                      elevator: true,
-                      laundry: true,
-                      luggageStorage: true,
-                      airConditioning: true,
-                      nearestSubwayMeters: 300,
-                      nearestSubwayName: `${cityName}中心站`,
-                      checkInTime: '15:00',
-                      checkOutTime: '11:00',
-                    },
-                    avgCommuteMinutes: 15,
-                    smartTag: s.tag,
-                    quotes: [
-                      { platform: 'agoda', pricePerNight: { amount: 17800, currency: 'JPY' }, updatedAt: prefs.startDate },
-                      { platform: 'booking', pricePerNight: { amount: 19200, currency: 'JPY' }, updatedAt: prefs.startDate },
-                    ],
-                  }
-                : undefined,
-          };
-          newPois.push(poi);
-          cityPois.push(poi);
-        });
-      } else {
-        // 全球任意未知城市：通过免费 Nominatim 实时定位生成核心节点
-        let baseCoords: GeoPoint = { lat: 35.6762, lng: 139.6503 };
-        try {
-          const geo = await searchGlobalPlace(cityName);
-          if (geo[0]) baseCoords = { lat: geo[0].lat, lng: geo[0].lng };
-        } catch {
-          // 离线降级
-        }
-        const templates = [
-          { suffix: '老城地标广场', cat: 'attraction' as const, dLat: 0, dLng: 0, tag: '城市必去' },
-          { suffix: '本地必比登口碑餐厅', cat: 'food' as const, dLat: 0.008, dLng: 0.006, tag: '本地人强推' },
-          { suffix: '中心地铁枢纽精选酒店', cat: 'hotel' as const, dLat: -0.006, dLng: 0.005, tag: '极致性价比' },
-          { suffix: '特色文创买手与手信街', cat: 'shop' as const, dLat: 0.004, dLng: -0.007, tag: '雨天友好' },
-        ];
-        templates.forEach((t, idx) => {
-          const poi: POI = {
-            id: `${tripId}-geo-${cityName}-${idx}`,
-            city: cityName,
-            country: '全球探索',
-            category: t.cat,
-            name: { zh: `${cityName} · ${t.suffix}`, en: `${cityName} ${t.suffix}` },
-            coords: { lat: baseCoords.lat + t.dLat, lng: baseCoords.lng + t.dLng },
-            address: `${cityName} 市中心片区`,
-            images: ['https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=800&q=80'],
-            tags: [t.tag, 'Nominatim 实时落点'],
-            isBookmarked: true,
-            openingHoursText: '09:00 - 21:00',
-            closedDays: [],
-            ratings: [{ platform: 'google', label: '推荐坐标 4.5', score: 4.5, maxScore: 5, isLocalBias: true }],
-            highlights: [`已基于 ${cityName} 真实经纬度生成，可在行程台自由替换为具体店铺`],
-            pitfallWarnings: ['建议点击详情页内的 Google Maps / 小红书直达按钮核对最新口碑'],
-          };
-          newPois.push(poi);
-          cityPois.push(poi);
-        });
+          hotelInfo:
+            s.cat === 'hotel'
+              ? {
+                  amenities: {
+                    elevator: true,
+                    laundry: true,
+                    luggageStorage: true,
+                    airConditioning: true,
+                    nearestSubwayMeters: 280,
+                    nearestSubwayName: `${cityName}中心站`,
+                    checkInTime: '15:00',
+                    checkOutTime: '11:00',
+                  },
+                  avgCommuteMinutes: 14,
+                  smartTag: s.tag,
+                  quotes: [
+                    { platform: 'agoda', pricePerNight: { amount: s.costJpy || 17800, currency: 'JPY' }, updatedAt: prefs.startDate },
+                    { platform: 'booking', pricePerNight: { amount: Math.round((s.costJpy || 17800) * 1.08), currency: 'JPY' }, updatedAt: prefs.startDate },
+                  ],
+                }
+              : undefined,
+        };
+        newPois.push(poi);
+        cityPois.push(poi);
+      });
+    } else if (cityPois.length < 4) {
+      // 全球任意城市：实时定位 + 生成核心地标、3家备选餐厅、3家备选酒店
+      let baseCoords: GeoPoint = { lat: 35.6762, lng: 139.6503 };
+      try {
+        const geo = await searchGlobalPlace(cityName);
+        if (geo[0]) baseCoords = { lat: geo[0].lat, lng: geo[0].lng };
+      } catch {
+        // 离线降级
       }
+      const templates: CitySpotSeed[] = [
+        { zh: `${cityName} 老城核心地标`, en: `${cityName} Old Town`, lat: baseCoords.lat, lng: baseCoords.lng, cat: 'attraction', tag: '必去核心' },
+        { zh: `${cityName} 艺术博物馆`, en: `${cityName} Museum`, lat: baseCoords.lat + 0.009, lng: baseCoords.lng + 0.005, cat: 'attraction', tag: '文化地标' },
+        { zh: `${cityName} 城市全景展望点`, en: `${cityName} Viewpoint`, lat: baseCoords.lat - 0.007, lng: baseCoords.lng + 0.008, cat: 'attraction', tag: '日落备选' },
+        { zh: `${cityName} 本地必比登风味馆`, en: `${cityName} Local Bistro`, lat: baseCoords.lat + 0.004, lng: baseCoords.lng - 0.005, cat: 'food', tag: '本地口碑', costJpy: 1900, signature: '当地招牌主菜' },
+        { zh: `${cityName} 老街人气小吃集市`, en: `${cityName} Food Market`, lat: baseCoords.lat - 0.004, lng: baseCoords.lng - 0.004, cat: 'food', tag: '平价高分', costJpy: 1200, signature: '必吃街头小吃拼盘' },
+        { zh: `${cityName} 主厨景致餐厅`, en: `${cityName} View Restaurant`, lat: baseCoords.lat + 0.006, lng: baseCoords.lng + 0.009, cat: 'food', tag: '品质正餐', costJpy: 4200, signature: '主厨晚市套餐' },
+        { zh: `${cityName} 中心枢纽商务酒店`, en: `${cityName} Central Hotel`, lat: baseCoords.lat - 0.005, lng: baseCoords.lng + 0.004, cat: 'hotel', tag: '交通零换乘', costJpy: 19000 },
+        { zh: `${cityName} 精选设计民宿酒店`, en: `${cityName} Boutique Inn`, lat: baseCoords.lat + 0.003, lng: baseCoords.lng - 0.008, cat: 'hotel', tag: '高性价比', costJpy: 13000 },
+        { zh: `${cityName} 地标轻奢五星酒店`, en: `${cityName} Grand Luxury`, lat: baseCoords.lat + 0.01, lng: baseCoords.lng - 0.002, cat: 'hotel', tag: '轻奢体验', costJpy: 42000 },
+      ];
+      templates.forEach((t, idx) => {
+        const poi: POI = {
+          id: `${tripId}-geo-${cityName}-${idx}`,
+          city: cityName,
+          country: '全球探索',
+          category: t.cat,
+          name: { zh: t.zh, en: t.en },
+          coords: { lat: t.lat, lng: t.lng },
+          address: `${cityName} 市中心片区`,
+          images: ['https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=800&q=80'],
+          tags: [t.tag, 'Nominatim 实时落点'],
+          isBookmarked: true,
+          openingHoursText: t.cat === 'hotel' ? '入住 15:00 / 退房 11:00' : '09:30 - 21:00',
+          closedDays: [],
+          ratings: [{ platform: 'google', label: '推荐坐标 4.5', score: 4.5, maxScore: 5, isLocalBias: true }],
+          highlights: [`已基于 ${cityName} 真实经纬度生成`],
+          pitfallWarnings: ['出发前可在详情页核对实时营业时间'],
+          foodInfo:
+            t.cat === 'food'
+              ? {
+                  avgCostPerPerson: { amount: t.costJpy || 1800, currency: 'JPY' },
+                  avgQueueMinutes: 15,
+                  menu: [{ nameZh: t.signature || '招牌套餐', price: { amount: t.costJpy || 1800, currency: 'JPY' }, isSignature: true }],
+                  socialPosts: [],
+                }
+              : undefined,
+          hotelInfo:
+            t.cat === 'hotel'
+              ? {
+                  amenities: {
+                    elevator: true,
+                    laundry: true,
+                    luggageStorage: true,
+                    airConditioning: true,
+                    nearestSubwayMeters: 300,
+                    nearestSubwayName: `${cityName}地铁站`,
+                    checkInTime: '15:00',
+                    checkOutTime: '11:00',
+                  },
+                  avgCommuteMinutes: 15,
+                  smartTag: t.tag,
+                  quotes: [{ platform: 'agoda', pricePerNight: { amount: t.costJpy || 18000, currency: 'JPY' }, updatedAt: prefs.startDate }],
+                }
+              : undefined,
+        };
+        newPois.push(poi);
+        cityPois.push(poi);
+      });
     }
 
+    // 阶段 1：分离景点、餐厅、酒店（每城 3 选酒店）
+    const attractions = cityPois.filter((p) => p.category === 'attraction' || p.category === 'shop');
+    const foods = cityPois.filter((p) => p.category === 'food');
+    const hotels = cityPois.filter((p) => p.category === 'hotel');
+
+    if (hotels.length > 0) {
+      cityHotelChoices[cityName] = hotels.slice(0, 3).map((h) => h.id);
+      selectedCityHotels[cityName] = hotels[0].id;
+    }
+
+    const foodOptionIds = foods.slice(0, 3).map((f) => f.id);
     const indoorBackup = cityPois.find((p) => p.category === 'shop' || p.category === 'food');
+    const usedAttractionIds = new Set<string>();
+
+    // 阶段 2：按天编排（每日 2-3 个核心景点 + 午餐 3 选 + 晚餐 3 选）
+    let attrCursor = 0;
     for (let d = 0; d < citySpec.days; d++) {
-      const sliceSize = Math.max(2, Math.min(4, Math.ceil(cityPois.length / citySpec.days)));
-      const dayPois: POI[] = [];
-      for (let k = 0; k < sliceSize; k++) {
-        dayPois.push(cityPois[(d * sliceSize + k) % cityPois.length]);
+      const rawItems: ItineraryItem[] = [];
+      const dayAttr1 = attractions[attrCursor % Math.max(1, attractions.length)];
+      if (dayAttr1) {
+        usedAttractionIds.add(dayAttr1.id);
+        attrCursor++;
+        rawItems.push({
+          id: `${tripId}-d${runningDayIndex}-i0`,
+          dayIndex: runningDayIndex,
+          order: 0,
+          startTime: '09:30',
+          endTime: '11:45',
+          durationMin: 135,
+          poiId: dayAttr1.id,
+          rainyDayBackupPoiId: indoorBackup?.id,
+          note: '上午核心地标，避开正午高峰',
+        });
       }
-      const slots = ['09:30', '12:00', '14:30', '18:00'];
-      const rawItems: ItineraryItem[] = dayPois.map((p, idx) => ({
-        id: `${tripId}-d${runningDayIndex}-i${idx}`,
-        dayIndex: runningDayIndex,
-        order: idx,
-        startTime: slots[idx] ?? '19:30',
-        endTime: slots[idx + 1] ?? '21:00',
-        poiId: p.id,
-        rainyDayBackupPoiId: p.category === 'attraction' ? indoorBackup?.id : undefined,
-        note: p.category === 'food' ? '高口碑必吃站，建议错峰入座' : '按地理位置顺路排布',
-      }));
+
+      if (foods.length > 0) {
+        const lunchPoi = foods[d % foods.length];
+        rawItems.push({
+          id: `${tripId}-d${runningDayIndex}-lunch`,
+          dayIndex: runningDayIndex,
+          order: 1,
+          startTime: '12:15',
+          endTime: '13:45',
+          durationMin: 90,
+          poiId: lunchPoi.id,
+          mealSlot: 'lunch',
+          alternativePoiIds: foodOptionIds,
+          note: '午餐已配备 3 家口碑备选，可点击卡片一键切换',
+        });
+      }
+
+      const dayAttr2 = attractions[attrCursor % Math.max(1, attractions.length)];
+      if (dayAttr2 && dayAttr2.id !== dayAttr1?.id) {
+        usedAttractionIds.add(dayAttr2.id);
+        attrCursor++;
+        rawItems.push({
+          id: `${tripId}-d${runningDayIndex}-i2`,
+          dayIndex: runningDayIndex,
+          order: 2,
+          startTime: '14:30',
+          endTime: '17:30',
+          durationMin: 180,
+          poiId: dayAttr2.id,
+          rainyDayBackupPoiId: indoorBackup?.id,
+          note: '下午顺路片区游览',
+        });
+      }
+
+      if (foods.length > 0) {
+        const dinnerPoi = foods[(d + 1) % foods.length];
+        rawItems.push({
+          id: `${tripId}-d${runningDayIndex}-dinner`,
+          dayIndex: runningDayIndex,
+          order: 3,
+          startTime: '18:30',
+          endTime: '20:15',
+          durationMin: 105,
+          poiId: dinnerPoi.id,
+          mealSlot: 'dinner',
+          alternativePoiIds: foodOptionIds,
+          note: '晚餐已配备 3 家精选备选，支持自由切换',
+        });
+      }
 
       const poiMap = new Map(cityPois.map((p) => [p.id, p]));
       days.push({
         dayIndex: runningDayIndex,
         date: addDaysIso(prefs.startDate, runningDayIndex),
         city: cityName,
-        themeTitle: `${cityName} 第 ${d + 1} 天 · 顺路精华与口碑美食`,
+        themeTitle: `${cityName} 第 ${d + 1} 天 · 核心地标与 3 选美食`,
         items: optimizeDayItemsOrder(rawItems, poiMap),
       });
       runningDayIndex++;
     }
+
+    // 溢出核心地标全部进入「备选景点池」
+    attractions.forEach((a) => {
+      if (!usedAttractionIds.has(a.id) && !backupAttractionIds.includes(a.id)) {
+        backupAttractionIds.push(a.id);
+      }
+    });
   }
 
   const label = prefs.cities.map((c) => `${c.name}${c.days}日`).join('+');
   const trip: Trip = {
     id: tripId,
-    title: `${label} 高性价比口碑线`,
+    title: `${label} 双阶段严选行程`,
     startDate: prefs.startDate,
     endDate: addDaysIso(prefs.startDate, Math.max(0, runningDayIndex - 1)),
     travelers: prefs.travelers,
@@ -535,10 +748,10 @@ async function generateViaLocalSmartEngine(
     localCurrency: 'JPY',
     preferences: prefs,
     intercityOptions: buildAutoIntercity(prefs.cities),
-    recommendedHotelIds: [...existingPois, ...newPois]
-      .filter((p) => p.category === 'hotel')
-      .slice(0, 4)
-      .map((p) => p.id),
+    recommendedHotelIds: Object.values(cityHotelChoices).flat(),
+    backupAttractionIds,
+    cityHotelChoices,
+    selectedCityHotels,
     days,
     createdAt: Date.now(),
     updatedAt: Date.now(),

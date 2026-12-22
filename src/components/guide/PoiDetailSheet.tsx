@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Star,
   Clock,
@@ -9,6 +9,9 @@ import {
   ShoppingBag,
   Ticket,
   ArrowLeft,
+  Utensils,
+  Plus,
+  CheckCircle2,
 } from 'lucide-react';
 import type { POI } from '../../types';
 import { db } from '../../db/schema';
@@ -21,6 +24,7 @@ import {
 } from '../../services/deepLinks';
 import { FoodCrossRating } from './FoodCrossRating';
 import { HotelSmartPicker } from './HotelSmartPicker';
+import { buildPoiFromNearbyFood, fetchNearbyFoodRecommendations, type NearbyFoodSuggestion } from '../../services/nearbyFoodService';
 
 interface PoiDetailSheetProps {
   poi: POI;
@@ -35,7 +39,52 @@ const BOOKING_DIFF_LABEL = {
 };
 
 export const PoiDetailSheet: React.FC<PoiDetailSheetProps> = ({ poi, allPois, jpyToCny }) => {
-  const { setSelectedPoiId, openRouteBetween, routeOriginPoiId, openExternalPreview } = useAppStore();
+  const { setSelectedPoiId, openRouteBetween, routeOriginPoiId, openExternalPreview, activeTripId, selectedDayIndex } = useAppStore();
+  const [nearbyFoods, setNearbyFoods] = useState<NearbyFoodSuggestion[]>([]);
+  const [addedFoodId, setAddedFoodId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchNearbyFoodRecommendations(poi.coords, poi.city, allPois).then((list) => {
+      if (!cancelled) setNearbyFoods(list.filter((f) => f.existingPoiId !== poi.id).slice(0, 4));
+    });
+    return () => { cancelled = true; };
+  }, [poi.id]);
+
+  const handleQuickAddFoodToTrip = async (food: NearbyFoodSuggestion) => {
+    const trip = await db.trips.get(activeTripId);
+    if (!trip || trip.days.length === 0) return;
+    let targetPoiId = food.existingPoiId;
+    if (!targetPoiId) {
+      const created = buildPoiFromNearbyFood(food, poi.city);
+      await db.pois.put(created);
+      targetPoiId = created.id;
+    }
+    const safeDay = Math.min(selectedDayIndex, trip.days.length - 1);
+    const updatedDays = trip.days.map((d, idx) =>
+      idx === safeDay
+        ? {
+            ...d,
+            items: [
+              ...d.items,
+              {
+                id: `item-nearfood-${Date.now()}`,
+                dayIndex: safeDay,
+                order: d.items.length,
+                startTime: '12:30',
+                endTime: '14:00',
+                durationMin: 90,
+                poiId: targetPoiId!,
+                note: `来自「${poi.name.zh}」附近美食推荐`,
+              },
+            ],
+          }
+        : d
+    );
+    await db.trips.update(trip.id, { days: updatedDays, updatedAt: Date.now() });
+    setAddedFoodId(food.id);
+    setTimeout(() => setAddedFoodId(null), 2500);
+  };
 
   const toggleBookmark = async () => {
     await db.pois.update(poi.id, { isBookmarked: !poi.isBookmarked });
@@ -260,6 +309,54 @@ export const PoiDetailSheet: React.FC<PoiDetailSheetProps> = ({ poi, allPois, jp
 
       {/* 酒店设施、实查比价与智能选店引擎 */}
       {poi.hotelInfo && <HotelSmartPicker poi={poi} allHotels={allHotels} jpyToCny={jpyToCny} />}
+
+      {/* 附近口碑美食推荐（地图 POI 卡片直接联动行程） */}
+      {nearbyFoods.length > 0 && (
+        <div className="p-3.5 rounded-2xl bg-orange-50/60 border border-orange-200/80 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-orange-900 flex items-center gap-1.5">
+              <Utensils className="w-4 h-4 text-orange-600" />
+              附近美食推荐（菜单 / 人均 / 一键加行程）
+            </span>
+          </div>
+          <div className="space-y-2">
+            {nearbyFoods.map((f) => (
+              <div
+                key={f.id}
+                className="p-2.5 rounded-xl bg-white border border-orange-100 flex items-start justify-between gap-2"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-bold text-slate-900 truncate">{f.nameZh}</div>
+                  <div className="text-[11px] text-slate-500">
+                    距 {f.distanceMeters}m · {f.cuisineTag} · 人均约 ¥{Math.round(f.avgCostJpy * jpyToCny)}
+                  </div>
+                  <div className="text-[11px] text-orange-700 truncate">
+                    招牌：{f.signatureDishes.join(' / ')} · {f.ratingText}
+                  </div>
+                </div>
+                <button
+                  onClick={() => handleQuickAddFoodToTrip(f)}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 flex items-center gap-0.5 transition ${
+                    addedFoodId === f.id
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-orange-600 hover:bg-orange-700 text-white'
+                  }`}
+                >
+                  {addedFoodId === f.id ? (
+                    <>
+                      <CheckCircle2 className="w-3 h-3" /> 已加入
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-3 h-3" /> 加行程
+                    </>
+                  )}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 必看亮点与避雷提示 */}
       <div className="space-y-2">

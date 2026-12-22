@@ -27,25 +27,54 @@ import {
   Search,
   Loader2,
   Utensils,
+  Pencil,
+  Check,
+  Building2,
+  SlidersHorizontal,
+  BookmarkPlus,
 } from 'lucide-react';
-import type { ItineraryItem, POI, Trip } from '../../types';
+import type { AIPlanPreferences, ItineraryItem, POI, TransportMode, Trip, TripDay } from '../../types';
 import { db } from '../../db/schema';
 import { useAppStore } from '../../stores/useAppStore';
 import {
+  addDaysIso,
   auditTripDay,
   estimateLegDistanceKm,
   optimizeDayItemsOrder,
 } from '../../services/plannerEngine';
 import { searchGlobalPlace, type GeocodeResult } from '../../services/freeApi';
+import {
+  buildPoiFromNearbyFood,
+  fetchNearbyFoodRecommendations,
+  type NearbyFoodSuggestion,
+} from '../../services/nearbyFoodService';
+
+const TRANSIT_MODE_OPTIONS: { value: TransportMode; label: string }[] = [
+  { value: 'subway', label: '🚇 地铁' },
+  { value: 'train_hsr', label: '🚄 火车/高铁' },
+  { value: 'bus', label: '🚌 公交车' },
+  { value: 'walk', label: '🚶 步行' },
+  { value: 'taxi_drive', label: '🚕 打车/自驾' },
+  { value: 'bike', label: '🚲 骑行' },
+  { value: 'light_rail', label: '🚋 轻轨' },
+  { value: 'special', label: '⛴️ 特色交通' },
+];
 
 interface SortableItemProps {
   item: ItineraryItem;
   poi: POI;
+  poiMap: Map<string, POI>;
+  allPois: POI[];
   nextPoi: POI | null;
+  totalDays: number;
+  currentDayIndex: number;
+  currentCity: string;
   hasClosedConflict: boolean;
   onSelectPoi: (poi: POI) => void;
   onOpenRoute: (originId: string, destId: string) => void;
-  onUpdateTime: (itemId: string, startTime: string) => void;
+  onUpdateItem: (itemId: string, patch: Partial<ItineraryItem>) => void;
+  onMoveToDay: (itemId: string, targetDayIdx: number) => void;
+  onInsertNearbyFood: (afterItemId: string, food: NearbyFoodSuggestion) => Promise<void>;
   onDelete: (itemId: string) => void;
   onToggleRainyBackup?: (itemId: string) => void;
   backupPoiName?: string;
@@ -54,11 +83,18 @@ interface SortableItemProps {
 const SortableItineraryCard: React.FC<SortableItemProps> = ({
   item,
   poi,
+  poiMap,
+  allPois,
   nextPoi,
+  totalDays,
+  currentDayIndex,
+  currentCity,
   hasClosedConflict,
   onSelectPoi,
   onOpenRoute,
-  onUpdateTime,
+  onUpdateItem,
+  onMoveToDay,
+  onInsertNearbyFood,
   onDelete,
   onToggleRainyBackup,
   backupPoiName,
@@ -66,6 +102,19 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
   });
+
+  const [editing, setEditing] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(item.customTitle ?? poi.name.zh);
+  const [startDraft, setStartDraft] = useState(item.startTime);
+  const [endDraft, setEndDraft] = useState(item.endTime);
+  const [durationDraft, setDurationDraft] = useState(String(item.durationMin ?? 90));
+  const [costDraft, setCostDraft] = useState(String(item.estimatedCostCny ?? ''));
+  const [modeDraft, setModeDraft] = useState<TransportMode>(item.selectedTransitMode ?? 'subway');
+  const [noteDraft, setNoteDraft] = useState(item.note ?? '');
+
+  const [foodDrawerOpen, setFoodDrawerOpen] = useState(false);
+  const [nearbyLoading, setNearbyLoading] = useState(false);
+  const [nearbyList, setNearbyList] = useState<NearbyFoodSuggestion[]>([]);
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -75,10 +124,41 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
 
   const legKm = estimateLegDistanceKm(poi, nextPoi ?? undefined);
 
+  const handleSaveInline = () => {
+    onUpdateItem(item.id, {
+      customTitle: titleDraft.trim() && titleDraft.trim() !== poi.name.zh ? titleDraft.trim() : undefined,
+      startTime: startDraft,
+      endTime: endDraft,
+      durationMin: Number(durationDraft) || undefined,
+      estimatedCostCny: costDraft.trim() ? Number(costDraft) : undefined,
+      selectedTransitMode: modeDraft,
+      note: noteDraft.trim() || undefined,
+    });
+    setEditing(false);
+  };
+
+  const handleToggleNearbyFood = async () => {
+    const nextOpen = !foodDrawerOpen;
+    setFoodDrawerOpen(nextOpen);
+    if (nextOpen && nearbyList.length === 0) {
+      setNearbyLoading(true);
+      try {
+        const res = await fetchNearbyFoodRecommendations(poi.coords, currentCity, allPois);
+        setNearbyList(res);
+      } finally {
+        setNearbyLoading(false);
+      }
+    }
+  };
+
+  const mealChoices = (item.alternativePoiIds ?? [])
+    .map((id) => poiMap.get(id))
+    .filter((p): p is POI => Boolean(p));
+
   return (
     <div ref={setNodeRef} style={style} className="space-y-1">
       <div
-        className={`p-2.5 rounded-2xl bg-white border transition ${
+        className={`p-3 rounded-2xl bg-white border transition ${
           hasClosedConflict
             ? 'border-rose-400 bg-rose-50/40'
             : isDragging
@@ -87,7 +167,6 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
         }`}
       >
         <div className="flex items-start gap-2">
-          {/* 触摸/鼠标拖拽手柄 */}
           <button
             {...attributes}
             {...listeners}
@@ -97,33 +176,61 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
             <GripVertical className="w-4 h-4" />
           </button>
 
-          <div className="flex-1 min-w-0 space-y-1">
+          <div className="flex-1 min-w-0 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <input
-                  type="time"
-                  value={item.startTime}
-                  onChange={(e) => onUpdateTime(item.id, e.target.value)}
-                  className="text-xs font-mono font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded-lg w-[72px] shrink-0"
-                />
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[11px] font-mono font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded-lg shrink-0">
+                  {item.startTime}
+                  {item.endTime ? `-${item.endTime}` : ''}
+                </span>
                 <button
                   onClick={() => onSelectPoi(poi)}
                   className="text-xs font-bold text-slate-900 hover:text-indigo-600 truncate text-left"
                 >
-                  {poi.name.zh}
+                  {item.customTitle || poi.name.zh}
                 </button>
               </div>
-              <button
-                onClick={() => onDelete(item.id)}
-                className="p-1 text-slate-300 hover:text-rose-500 shrink-0"
-                title="移除节点"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  onClick={handleToggleNearbyFood}
+                  className={`p-1 rounded-lg transition ${
+                    foodDrawerOpen ? 'bg-orange-100 text-orange-700' : 'text-slate-400 hover:text-orange-600'
+                  }`}
+                  title="查看此站附近美食推荐"
+                >
+                  <Utensils className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => setEditing((v) => !v)}
+                  className={`p-1 rounded-lg transition ${
+                    editing ? 'bg-indigo-100 text-indigo-700' : 'text-slate-400 hover:text-indigo-600'
+                  }`}
+                  title="全字段内联编辑"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => onDelete(item.id)}
+                  className="p-1 text-slate-300 hover:text-rose-500"
+                  title="移除节点"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
               <span>{poi.openingHoursText}</span>
+              {item.durationMin && (
+                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                  约 {item.durationMin} 分钟
+                </span>
+              )}
+              {item.estimatedCostCny !== undefined && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold">
+                  预算 ¥{item.estimatedCostCny}
+                </span>
+              )}
               {poi.ratings[0] && (
                 <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium">
                   {poi.ratings[0].label}
@@ -131,7 +238,39 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
               )}
             </div>
 
-            {item.note && <p className="text-[11px] text-slate-600">{item.note}</p>}
+            {/* 每餐 3 选快速切换器 */}
+            {mealChoices.length > 1 && (
+              <div className="p-2 rounded-xl bg-orange-50/70 border border-orange-200/80 space-y-1.5">
+                <div className="text-[10px] font-bold text-orange-800">
+                  {item.mealSlot === 'dinner' ? '🍽️ 晚餐 3 选一（点击一键切换）' : '🍱 午餐 3 选一（点击一键切换）'}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {mealChoices.map((choice) => {
+                    const active = choice.id === item.poiId;
+                    return (
+                      <button
+                        key={choice.id}
+                        onClick={() =>
+                          onUpdateItem(item.id, {
+                            poiId: choice.id,
+                            customTitle: undefined,
+                          })
+                        }
+                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                          active
+                            ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                            : 'bg-white text-slate-700 border-orange-200 hover:bg-orange-100/60'
+                        }`}
+                      >
+                        {choice.name.zh}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {item.note && !editing && <p className="text-[11px] text-slate-600">{item.note}</p>}
 
             {hasClosedConflict && (
               <div className="text-[11px] font-semibold text-rose-700 flex items-center gap-1">
@@ -143,11 +282,159 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
             {backupPoiName && onToggleRainyBackup && (
               <button
                 onClick={() => onToggleRainyBackup(item.id)}
-                className="mt-1 px-2 py-0.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-[11px] font-medium text-sky-700 inline-flex items-center gap-1"
+                className="px-2 py-0.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-[11px] font-medium text-sky-700 inline-flex items-center gap-1"
               >
                 <CloudRain className="w-3 h-3" />
                 切换雨天备选：{backupPoiName}
               </button>
+            )}
+
+            {/* 全字段无损内联编辑面板 */}
+            {editing && (
+              <div className="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                <input
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  placeholder="自定义节点标题"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 font-semibold"
+                />
+                <div className="grid grid-cols-3 gap-1.5">
+                  <label className="space-y-0.5">
+                    <span className="text-[10px] text-slate-500">开始</span>
+                    <input
+                      type="time"
+                      value={startDraft}
+                      onChange={(e) => setStartDraft(e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg bg-white border border-slate-200 font-mono"
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="text-[10px] text-slate-500">结束</span>
+                    <input
+                      type="time"
+                      value={endDraft}
+                      onChange={(e) => setEndDraft(e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg bg-white border border-slate-200 font-mono"
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="text-[10px] text-slate-500">停留(分)</span>
+                    <input
+                      type="number"
+                      min={15}
+                      step={15}
+                      value={durationDraft}
+                      onChange={(e) => setDurationDraft(e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg bg-white border border-slate-200"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    value={modeDraft}
+                    onChange={(e) => setModeDraft(e.target.value as TransportMode)}
+                    className="px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-xs"
+                  >
+                    {TRANSIT_MODE_OPTIONS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    value={costDraft}
+                    onChange={(e) => setCostDraft(e.target.value)}
+                    placeholder="预估花费 (CNY)"
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200"
+                  />
+                </div>
+
+                <textarea
+                  value={noteDraft}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  rows={2}
+                  placeholder="行程备注 / 预约码 / 避坑贴士..."
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200"
+                />
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  {totalDays > 1 ? (
+                    <select
+                      value={currentDayIndex}
+                      onChange={(e) => {
+                        const target = Number(e.target.value);
+                        if (target !== currentDayIndex) {
+                          onMoveToDay(item.id, target);
+                          setEditing(false);
+                        }
+                      }}
+                      className="px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700"
+                    >
+                      {Array.from({ length: totalDays }).map((_, idx) => (
+                        <option key={idx} value={idx}>
+                          {idx === currentDayIndex ? `当前：Day ${idx + 1}` : `跨天移至 Day ${idx + 1}`}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span />
+                  )}
+                  <button
+                    onClick={handleSaveInline}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold flex items-center gap-1"
+                  >
+                    <Check className="w-3.5 h-3.5" /> 保存修改
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 此站附近美食推荐展开区 */}
+            {foodDrawerOpen && (
+              <div className="mt-2 p-2.5 rounded-xl bg-orange-50/70 border border-orange-200 space-y-2">
+                <div className="text-[11px] font-bold text-orange-900 flex items-center justify-between">
+                  <span>🍜 「{poi.name.zh}」附近口碑美食</span>
+                  <span className="text-[10px] font-normal text-orange-700">支持一键插入此站之后</span>
+                </div>
+                {nearbyLoading ? (
+                  <div className="py-2 flex items-center gap-1.5 text-[11px] text-orange-700">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    正在检索周边餐厅与招牌菜...
+                  </div>
+                ) : nearbyList.length === 0 ? (
+                  <div className="text-[11px] text-slate-500">暂未检索到附近餐厅，可点击上方“加地点”全球搜店</div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {nearbyList.slice(0, 4).map((f) => (
+                      <div
+                        key={f.id}
+                        className="p-2 rounded-xl bg-white border border-orange-100 flex items-start justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 truncate">{f.nameZh}</div>
+                          <div className="text-[10px] text-slate-500">
+                            距 {f.distanceMeters}m · {f.cuisineTag} · 人均约 ¥{Math.round(f.avgCostJpy * 0.048)} · {f.ratingText}
+                          </div>
+                          <div className="text-[10px] text-orange-700 truncate mt-0.5">
+                            招牌：{f.signatureDishes.join(' / ')}
+                          </div>
+                        </div>
+                        <button
+                          onClick={async () => {
+                            await onInsertNearbyFood(item.id, f);
+                            setFoodDrawerOpen(false);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-orange-600 text-white text-[10px] font-bold shrink-0"
+                        >
+                          + 插入
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -163,7 +450,7 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
             <Navigation className="w-3 h-3 shrink-0" />
             <span className="truncate">
               {legKm !== null ? `约 ${legKm}km · ` : ''}
-              查看如何到达 {nextPoi.name.zh}（8 方式对比）
+              查看如何到达 {nextPoi.name.zh}（8 方式/导航）
             </span>
           </button>
         </div>
@@ -196,11 +483,19 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
   } = useAppStore();
 
   const [addingMode, setAddingMode] = useState(false);
+  const [editingTripMeta, setEditingTripMeta] = useState(false);
   const [pickPoiId, setPickPoiId] = useState('');
   const [newTime, setNewTime] = useState('15:00');
   const [geoQuery, setGeoQuery] = useState('');
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoHits, setGeoHits] = useState<GeocodeResult[]>([]);
+
+  // 行程级无损二次编辑草稿
+  const [tripTitleDraft, setTripTitleDraft] = useState('');
+  const [tripStartDraft, setTripStartDraft] = useState('');
+  const [tripTravelersDraft, setTripTravelersDraft] = useState(2);
+  const [tripBudgetDraft, setTripBudgetDraft] =
+    useState<AIPlanPreferences['budgetStyle']>('value_with_must_haves');
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -216,15 +511,120 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
   const audit = currentDay ? auditTripDay(currentDay, poiMap) : null;
   const conflictIds = new Set(audit?.closedConflicts.map((c) => c.itemId) ?? []);
 
-  const nearbyFoods = pois.filter(
-    (p) => p.category === 'food' && (!currentDay?.city || currentDay.city.includes(p.city) || p.city.includes(currentDay.city))
-  );
+  const openTripMetaEditor = () => {
+    setTripTitleDraft(activeTrip.title);
+    setTripStartDraft(activeTrip.startDate);
+    setTripTravelersDraft(activeTrip.travelers);
+    setTripBudgetDraft(activeTrip.preferences?.budgetStyle ?? 'value_with_must_haves');
+    setEditingTripMeta((v) => !v);
+  };
+
+  const handleSaveTripMeta = async () => {
+    const start = tripStartDraft || activeTrip.startDate;
+    const updatedDays: TripDay[] = activeTrip.days.map((d, idx) => ({
+      ...d,
+      dayIndex: idx,
+      date: addDaysIso(start, idx),
+    }));
+    await db.trips.update(activeTrip.id, {
+      title: tripTitleDraft.trim() || activeTrip.title,
+      startDate: start,
+      endDate: addDaysIso(start, Math.max(0, updatedDays.length - 1)),
+      travelers: Math.max(1, tripTravelersDraft),
+      preferences: activeTrip.preferences
+        ? { ...activeTrip.preferences, startDate: start, travelers: tripTravelersDraft, budgetStyle: tripBudgetDraft }
+        : undefined,
+      days: updatedDays,
+      updatedAt: Date.now(),
+    });
+    setEditingTripMeta(false);
+  };
+
+  const persistDays = async (newDays: TripDay[]) => {
+    const normalized = newDays.map((d, idx) => ({
+      ...d,
+      dayIndex: idx,
+      date: addDaysIso(activeTrip.startDate, idx),
+      items: d.items.map((it, iIdx) => ({ ...it, dayIndex: idx, order: iIdx })),
+    }));
+    await db.trips.update(activeTrip.id, {
+      days: normalized,
+      endDate: addDaysIso(activeTrip.startDate, Math.max(0, normalized.length - 1)),
+      updatedAt: Date.now(),
+    });
+  };
 
   const persistDayItems = async (updatedItems: ItineraryItem[]) => {
     const newDays = activeTrip.days.map((d, idx) =>
       idx === safeDayIndex ? { ...d, items: updatedItems } : d
     );
-    await db.trips.update(activeTrip.id, { days: newDays, updatedAt: Date.now() });
+    await persistDays(newDays);
+  };
+
+  const handleAddDay = async () => {
+    const nextIdx = activeTrip.days.length;
+    const prevCity = activeTrip.days[nextIdx - 1]?.city || '自由探索';
+    const newDay: TripDay = {
+      dayIndex: nextIdx,
+      date: addDaysIso(activeTrip.startDate, nextIdx),
+      city: prevCity,
+      themeTitle: `${prevCity} 第 ${nextIdx + 1} 天 · 自由安排`,
+      items: [],
+    };
+    await persistDays([...activeTrip.days, newDay]);
+    setSelectedDayIndex(nextIdx);
+  };
+
+  const handleDeleteCurrentDay = async () => {
+    if (activeTrip.days.length <= 1) return;
+    const remaining = activeTrip.days.filter((_, idx) => idx !== safeDayIndex);
+    await persistDays(remaining);
+    setSelectedDayIndex(Math.max(0, safeDayIndex - 1));
+  };
+
+  const handleUpdateDayHeader = async (patch: Partial<Pick<TripDay, 'city' | 'themeTitle'>>) => {
+    const newDays = activeTrip.days.map((d, idx) => (idx === safeDayIndex ? { ...d, ...patch } : d));
+    await persistDays(newDays);
+  };
+
+  const handleMoveItemToDay = async (itemId: string, targetDayIdx: number) => {
+    if (!currentDay || targetDayIdx === safeDayIndex) return;
+    const moving = currentDay.items.find((i) => i.id === itemId);
+    if (!moving) return;
+    const newDays = activeTrip.days.map((d, idx) => {
+      if (idx === safeDayIndex) {
+        return { ...d, items: d.items.filter((i) => i.id !== itemId) };
+      }
+      if (idx === targetDayIdx) {
+        return { ...d, items: [...d.items, { ...moving, dayIndex: targetDayIdx }] };
+      }
+      return d;
+    });
+    await persistDays(newDays);
+  };
+
+  const handleInsertNearbyFood = async (afterItemId: string, food: NearbyFoodSuggestion) => {
+    if (!currentDay) return;
+    let poiId = food.existingPoiId;
+    if (!poiId) {
+      const created = buildPoiFromNearbyFood(food, currentDay.city);
+      await db.pois.put(created);
+      poiId = created.id;
+    }
+    const idx = currentDay.items.findIndex((i) => i.id === afterItemId);
+    const newItem: ItineraryItem = {
+      id: `item-food-${Date.now()}`,
+      dayIndex: safeDayIndex,
+      order: idx + 1,
+      startTime: '12:30',
+      endTime: '14:00',
+      durationMin: 90,
+      poiId,
+      note: `附近口碑美食 · 招牌：${food.signatureDishes[0] ?? '主厨推荐'}`,
+    };
+    const nextItems = [...currentDay.items];
+    nextItems.splice(idx + 1, 0, newItem);
+    await persistDayItems(nextItems);
   };
 
   const handleDragEnd = async (event: DragEndEvent) => {
@@ -268,6 +668,7 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
       order: currentDay.items.length,
       startTime: newTime,
       endTime: newTime,
+      durationMin: 90,
       poiId: pickPoiId,
       note: '手动添加，已自动联动交通与百科',
     };
@@ -301,7 +702,7 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
       images: ['https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=800&q=80'],
       tags: ['手动添加', '自动补全坐标'],
       isBookmarked: true,
-      openingHoursText: '09:00 - 18:00（点击谷歌地图核对实时营业时间）',
+      openingHoursText: '09:00 - 18:00（点击详情核对实时营业时间）',
       closedDays: [],
       ratings: [{ platform: 'google', label: '已落图坐标', isLocalBias: true }],
       highlights: ['已自动接入全交通 8 方式路线与周边美食推荐'],
@@ -314,6 +715,7 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
       order: currentDay.items.length,
       startTime: newTime,
       endTime: newTime,
+      durationMin: 90,
       poiId: newPoi.id,
       note: '全球搜索自动补全落点',
     };
@@ -324,10 +726,19 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
     setAddingMode(false);
   };
 
+  const currentCityHotels =
+    (currentDay && activeTrip.cityHotelChoices?.[currentDay.city])
+      ?.map((id) => poiMap.get(id))
+      .filter((p): p is POI => Boolean(p)) ?? [];
+
+  const backupAttractions = (activeTrip.backupAttractionIds ?? [])
+    .map((id) => poiMap.get(id))
+    .filter((p): p is POI => Boolean(p));
+
   return (
     <div className="space-y-4 pb-6">
-      {/* 顶部行程切换 + AI 规划入口 */}
-      <div className="flex items-center justify-between gap-2">
+      {/* 顶部行程切换 + 二次无损编辑 + AI 规划入口 */}
+      <div className="flex items-center justify-between gap-1.5">
         <select
           value={activeTrip.id}
           onChange={(e) => {
@@ -343,6 +754,17 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
           ))}
         </select>
         <button
+          onClick={openTripMetaEditor}
+          className={`p-2 rounded-2xl border transition shrink-0 ${
+            editingTripMeta
+              ? 'bg-zinc-900 text-white border-zinc-900'
+              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+          }`}
+          title="无损编辑行程标题/日期/人数/预算"
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+        </button>
+        <button
           onClick={onOpenAIPlanner}
           className="px-3 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1 shrink-0 shadow-sm transition"
         >
@@ -351,8 +773,67 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
         </button>
       </div>
 
-      {/* 按天切换横向条 */}
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+      {/* 行程总控无损编辑抽屉 */}
+      {editingTripMeta && (
+        <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+          <div className="font-bold text-slate-900">编辑已保存行程参数（无损保留日程）</div>
+          <input
+            value={tripTitleDraft}
+            onChange={(e) => setTripTitleDraft(e.target.value)}
+            placeholder="行程总标题"
+            className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 font-semibold"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-0.5">
+              <span className="text-[10px] text-slate-500">出发日期（自动顺延每天）</span>
+              <input
+                type="date"
+                value={tripStartDraft}
+                onChange={(e) => setTripStartDraft(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-slate-200"
+              />
+            </label>
+            <label className="space-y-0.5">
+              <span className="text-[10px] text-slate-500">出行人数</span>
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={tripTravelersDraft}
+                onChange={(e) => setTripTravelersDraft(Number(e.target.value) || 1)}
+                className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-slate-200"
+              />
+            </label>
+          </div>
+          <select
+            value={tripBudgetDraft}
+            onChange={(e) => setTripBudgetDraft(e.target.value as AIPlanPreferences['budgetStyle'])}
+            className="w-full px-2.5 py-1.5 rounded-xl bg-white border border-slate-200"
+          >
+            <option value="value_with_must_haves">高性价比优先（必吃必去不受价限）</option>
+            <option value="budget">极致省钱背包客</option>
+            <option value="comfort">舒适品质均衡</option>
+            <option value="luxury">轻奢体验优先</option>
+          </select>
+          <div className="flex justify-end gap-2">
+            <button
+              onClick={() => setEditingTripMeta(false)}
+              className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-600"
+            >
+              取消
+            </button>
+            <button
+              onClick={handleSaveTripMeta}
+              className="px-3.5 py-1.5 rounded-xl bg-zinc-900 text-white font-bold"
+            >
+              应用修改
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 按天切换横向条 + 一键增天 */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
         {activeTrip.days.map((d) => (
           <button
             key={d.dayIndex}
@@ -366,25 +847,56 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
             Day {d.dayIndex + 1} · {d.city}
           </button>
         ))}
+        <button
+          onClick={handleAddDay}
+          className="px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-0.5 shrink-0"
+          title="增加一天行程"
+        >
+          <Plus className="w-3.5 h-3.5" /> 加一天
+        </button>
       </div>
 
       {currentDay && audit && (
         <div className="space-y-3">
-          {/* 当天概览与智能顺路优化栏 */}
+          {/* 当天概览（支持直接修改城市与主题 + 删除当天） */}
           <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-xs font-bold text-slate-900">{currentDay.themeTitle}</div>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex-1 min-w-0 space-y-1">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    value={currentDay.city}
+                    onChange={(e) => handleUpdateDayHeader({ city: e.target.value })}
+                    className="w-20 px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-xs font-bold text-indigo-700"
+                    title="编辑当日城市"
+                  />
+                  <input
+                    value={currentDay.themeTitle}
+                    onChange={(e) => handleUpdateDayHeader({ themeTitle: e.target.value })}
+                    className="flex-1 min-w-0 px-2 py-0.5 rounded-lg bg-transparent hover:bg-white focus:bg-white border border-transparent focus:border-slate-200 text-xs font-bold text-slate-900"
+                    title="编辑当日主题"
+                  />
+                </div>
                 <div className="text-[11px] text-slate-500">
-                  {currentDay.date} · 预计总跨度 {audit.totalDistanceKm} km · 按住左侧 ⋮⋮ 可拖拽排序
+                  {currentDay.date} · 预计总跨度 {audit.totalDistanceKm} km · 点击铅笔全字段编辑
                 </div>
               </div>
-              <button
-                onClick={() => setAddingMode((v) => !v)}
-                className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-indigo-600 flex items-center gap-1 shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" /> 加地点
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  onClick={() => setAddingMode((v) => !v)}
+                  className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-indigo-600 flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" /> 加地点
+                </button>
+                {activeTrip.days.length > 1 && (
+                  <button
+                    onClick={handleDeleteCurrentDay}
+                    className="p-1.5 rounded-xl bg-white border border-slate-200 text-slate-400 hover:text-rose-600"
+                    title="删除当天"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             {audit.canOptimizeOrder && (
@@ -393,18 +905,73 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
                 className="w-full py-2 px-3 rounded-xl bg-amber-100 hover:bg-amber-200/80 text-amber-950 text-xs font-bold flex items-center justify-center gap-1.5 transition"
               >
                 <Wand2 className="w-3.5 h-3.5" />
-                检测到动线绕路：一键顺路优化（可省 {(audit.totalDistanceKm - audit.optimizedDistanceKm).toFixed(1)} km）
+                局部重算当日动线：一键顺路优化（省 {(audit.totalDistanceKm - audit.optimizedDistanceKm).toFixed(1)} km）
               </button>
             )}
 
             {audit.closedConflicts.length > 0 && (
               <div className="p-2 rounded-xl bg-rose-100 text-rose-800 text-[11px] font-semibold">
-                ⚠️ 发现 {audit.closedConflicts.length} 处闭馆日冲突，请查看下方标红卡片并调换日期。
+                ⚠️ 发现 {audit.closedConflicts.length} 处闭馆日冲突，请点击编辑将其跨天移至其他日期。
               </div>
             )}
           </div>
 
-          {/* 手动添加地点（本地库 + 全球搜索自动补全） */}
+          {/* 每城酒店 3 选卡片（双阶段 AI 引擎产物） */}
+          {currentCityHotels.length > 0 && (
+            <div className="p-3 rounded-2xl bg-violet-50/60 border border-violet-200/80 space-y-2">
+              <div className="text-xs font-bold text-violet-900 flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5" />
+                {currentDay.city} 精选酒店 3 选（点击切换入住）
+              </div>
+              <div className="grid grid-cols-1 gap-1.5">
+                {currentCityHotels.map((h) => {
+                  const chosen = activeTrip.selectedCityHotels?.[currentDay.city] === h.id;
+                  const minQuote = h.hotelInfo?.quotes[0]?.pricePerNight.amount;
+                  return (
+                    <div
+                      key={h.id}
+                      className={`p-2 rounded-xl border flex items-center justify-between gap-2 transition ${
+                        chosen ? 'bg-white border-violet-500 shadow-xs' : 'bg-white/75 border-violet-100'
+                      }`}
+                    >
+                      <button
+                        onClick={() => {
+                          setSelectedPoiId(h.id);
+                          setActiveTab('explore');
+                          flyTo(h.coords, 15);
+                        }}
+                        className="min-w-0 text-left flex-1"
+                      >
+                        <div className="text-xs font-bold text-slate-900 truncate">{h.name.zh}</div>
+                        <div className="text-[10px] text-slate-500">
+                          {h.hotelInfo?.smartTag || h.tags[0]}
+                          {minQuote ? ` · 约 ¥${Math.round(minQuote * 0.048)}/晚` : ''}
+                        </div>
+                      </button>
+                      <button
+                        onClick={async () => {
+                          await db.trips.update(activeTrip.id, {
+                            selectedCityHotels: {
+                              ...(activeTrip.selectedCityHotels ?? {}),
+                              [currentDay.city]: h.id,
+                            },
+                            updatedAt: Date.now(),
+                          });
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
+                          chosen ? 'bg-violet-600 text-white' : 'bg-violet-100 text-violet-800'
+                        }`}
+                      >
+                        {chosen ? '已选入住' : '选这家'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 手动添加地点 */}
           {addingMode && (
             <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-3">
               <div className="flex items-center gap-2">
@@ -473,7 +1040,7 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
             </div>
           )}
 
-          {/* 拖拽排序时间轴 */}
+          {/* 拖拽排序 + 全字段内联编辑时间轴 */}
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
             <SortableContext items={currentDay.items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
               <div className="space-y-1.5">
@@ -489,7 +1056,12 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
                       key={item.id}
                       item={item}
                       poi={poi}
+                      poiMap={poiMap}
+                      allPois={pois}
                       nextPoi={nextPoi}
+                      totalDays={activeTrip.days.length}
+                      currentDayIndex={safeDayIndex}
+                      currentCity={currentDay.city}
                       hasClosedConflict={conflictIds.has(item.id)}
                       backupPoiName={backupPoi?.name.zh}
                       onToggleRainyBackup={handleToggleRainyBackup}
@@ -499,12 +1071,14 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
                         flyTo(p.coords, 15);
                       }}
                       onOpenRoute={openRouteBetween}
-                      onUpdateTime={(id, startTime) => {
+                      onUpdateItem={(id, patch) => {
                         const updated = currentDay.items.map((it) =>
-                          it.id === id ? { ...it, startTime } : it
+                          it.id === id ? { ...it, ...patch } : it
                         );
                         persistDayItems(updated);
                       }}
+                      onMoveToDay={handleMoveItemToDay}
+                      onInsertNearbyFood={handleInsertNearbyFood}
                       onDelete={(id) => {
                         const updated = currentDay.items.filter((it) => it.id !== id);
                         persistDayItems(updated);
@@ -516,33 +1090,34 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
             </SortableContext>
           </DndContext>
 
-          {/* 当日周边必吃美食联动推荐 */}
-          {nearbyFoods.length > 0 && (
-            <div className="p-3 rounded-2xl bg-orange-50/60 border border-orange-200/80 space-y-2">
-              <div className="text-xs font-bold text-orange-900 flex items-center gap-1.5">
-                <Utensils className="w-3.5 h-3.5" />
-                当日顺路必吃美食（点击一键加入行程）
+          {/* 备选景点池（AI 规划溢出地标，一键排入当日） */}
+          {backupAttractions.length > 0 && (
+            <div className="p-3 rounded-2xl bg-sky-50/70 border border-sky-200/80 space-y-2">
+              <div className="text-xs font-bold text-sky-900 flex items-center gap-1.5">
+                <BookmarkPlus className="w-3.5 h-3.5" />
+                备选景点池（未排入但值得去 · 一键加入今日）
               </div>
               <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                {nearbyFoods.map((f) => (
+                {backupAttractions.map((b) => (
                   <button
-                    key={f.id}
+                    key={b.id}
                     onClick={async () => {
                       const newItem: ItineraryItem = {
-                        id: `item-food-${Date.now()}`,
+                        id: `item-backup-${Date.now()}`,
                         dayIndex: safeDayIndex,
                         order: currentDay.items.length,
-                        startTime: '12:30',
-                        endTime: '14:00',
-                        poiId: f.id,
-                        note: '口碑必吃美食',
+                        startTime: '16:00',
+                        endTime: '17:30',
+                        durationMin: 90,
+                        poiId: b.id,
+                        note: '从备选景点池加入',
                       };
                       await persistDayItems([...currentDay.items, newItem]);
                     }}
-                    className="px-3 py-2 rounded-xl bg-white border border-orange-200 text-left shrink-0 hover:border-orange-400 transition"
+                    className="px-3 py-2 rounded-xl bg-white border border-sky-200 text-left shrink-0 hover:border-sky-400 transition"
                   >
-                    <div className="text-xs font-bold text-slate-900">+ {f.name.zh}</div>
-                    <div className="text-[10px] text-orange-700">{f.tags[0]}</div>
+                    <div className="text-xs font-bold text-slate-900">+ {b.name.zh}</div>
+                    <div className="text-[10px] text-sky-700">{b.city} · {b.tags[0]}</div>
                   </button>
                 ))}
               </div>

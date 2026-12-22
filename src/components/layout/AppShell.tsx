@@ -187,6 +187,7 @@ export const AppShell: React.FC = () => {
     return (
       <ToolkitHub
         trip={trip}
+        trips={trips}
         tickets={tickets}
         packingItems={packingItems}
         survivalCards={survivalCards}

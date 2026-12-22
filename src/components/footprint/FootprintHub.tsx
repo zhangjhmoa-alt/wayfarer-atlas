@@ -21,6 +21,7 @@ import { saveMediaFiles } from '../../db/mediaStorage';
 import { exportStandaloneHtmlJournal, exportTimelinePng } from '../../services/exportService';
 import { formatMoney } from '../../services/freeApi';
 import { useAppStore } from '../../stores/useAppStore';
+import { FootprintLocationPicker } from './FootprintLocationPicker';
 import type {
   CurrencyCode,
   ExpenseCategory,
@@ -389,6 +390,19 @@ export const FootprintHub: React.FC<FootprintHubProps> = ({
                 </button>
               </div>
               {gpsStatus && <div className="text-[11px] text-emerald-800">{gpsStatus}</div>}
+
+              {/* 双模精准选点：实时自动补全 + 交互式十字准星地图反查 */}
+              <FootprintLocationPicker
+                coords={coords}
+                onSelectLocation={(pt, resolvedName) => {
+                  setCoords(pt);
+                  flyTo(pt, 15);
+                  if (resolvedName && !title.trim()) {
+                    setTitle(resolvedName);
+                  }
+                  setGpsStatus(`已锁定选点：${resolvedName || '自定义坐标'} (${pt.lat}, ${pt.lng})`);
+                }}
+              />
 
               <input
                 value={title}

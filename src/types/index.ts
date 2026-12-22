@@ -189,6 +189,11 @@ export interface ItineraryItem {
   startTime: string;
   endTime: string;
   poiId: string;
+  customTitle?: string;
+  durationMin?: number;
+  estimatedCostCny?: number;
+  mealSlot?: 'lunch' | 'dinner';
+  alternativePoiIds?: string[];
   note?: string;
   rainyDayBackupPoiId?: string;
   selectedTransitMode?: TransportMode;
@@ -224,6 +229,9 @@ export interface Trip {
   preferences?: AIPlanPreferences;
   intercityOptions: IntercityOption[];
   recommendedHotelIds: string[];
+  backupAttractionIds?: string[];
+  cityHotelChoices?: Record<string, string[]>;
+  selectedCityHotels?: Record<string, string>;
   days: TripDay[];
   createdAt: number;
   updatedAt: number;
