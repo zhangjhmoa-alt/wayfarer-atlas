@@ -4,6 +4,7 @@ import type { POI, SocialPostCard } from '../../types';
 import { db } from '../../db/schema';
 import { formatMoney } from '../../services/freeApi';
 import { buildFoodLinks } from '../../services/deepLinks';
+import { useAppStore } from '../../stores/useAppStore';
 
 interface FoodCrossRatingProps {
   poi: POI;
@@ -12,6 +13,7 @@ interface FoodCrossRatingProps {
 
 export const FoodCrossRating: React.FC<FoodCrossRatingProps> = ({ poi, jpyToCny }) => {
   const food = poi.foodInfo;
+  const openExternalPreview = useAppStore((s) => s.openExternalPreview);
   const [addingPost, setAddingPost] = useState(false);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
@@ -216,16 +218,23 @@ export const FoodCrossRating: React.FC<FoodCrossRatingProps> = ({ poi, jpyToCny 
         <h3 className="text-xs font-bold text-slate-500 uppercase mb-2">种草实评 / 外卖与团购直达</h3>
         <div className="flex flex-wrap gap-1.5">
           {links.map((l) => (
-            <a
+            <button
               key={l.id}
-              href={l.url}
-              target="_blank"
-              rel="noreferrer"
+              onClick={() =>
+                openExternalPreview({
+                  title: l.label,
+                  url: l.url,
+                  platformId: l.id,
+                  badge: l.badge,
+                  poiId: poi.id,
+                  contextHint: `${poi.city} · ${poi.name.zh}`,
+                })
+              }
               className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 text-xs font-medium text-slate-700 flex items-center gap-1 transition"
             >
               {l.label}
               <ExternalLink className="w-3 h-3 text-slate-400" />
-            </a>
+            </button>
           ))}
         </div>
       </div>

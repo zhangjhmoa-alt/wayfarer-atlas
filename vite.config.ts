@@ -13,8 +13,8 @@ export default defineConfig({
         name: 'Wayfarer Atlas 行者图志',
         short_name: '行者图志',
         description: '全球智能旅行地图、攻略规划与真实足迹存档 PWA',
-        theme_color: '#0f172a',
-        background_color: '#0f172a',
+        theme_color: '#ffffff',
+        background_color: '#f8fafc',
         display: 'standalone',
         orientation: 'any',
         start_url: './',
@@ -32,13 +32,24 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/([abc]\.basemaps\.cartocdn\.com|tile\.openstreetmap\.org|server\.arcgisonline\.com|([abc]\.)?tile\.opentopomap\.org)\/.*/i,
+            urlPattern: /^https:\/\/(tile\.openstreetmap\.org|server\.arcgisonline\.com)\/.*/i,
             handler: 'StaleWhileRevalidate',
             options: {
-              cacheName: 'map-tiles-cache',
+              cacheName: 'map-tiles-v2-cache',
               expiration: {
-                maxEntries: 600,
-                maxAgeSeconds: 60 * 60 * 24 * 14,
+                maxEntries: 800,
+                maxAgeSeconds: 60 * 60 * 24 * 21,
+              },
+            },
+          },
+          {
+            urlPattern: /^https:\/\/open\.er-api\.com\/v6\/latest\/.*/i,
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'fx-rates-cache',
+              expiration: {
+                maxEntries: 10,
+                maxAgeSeconds: 60 * 60 * 24 * 7,
               },
             },
           },

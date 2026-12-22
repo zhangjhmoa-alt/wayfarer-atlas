@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Camera,
@@ -839,4 +839,3 @@ export const FootprintHub: React.FC<FootprintHubProps> = ({
     </div>
   );
 };
-

@@ -156,6 +156,8 @@ export interface TransitOption {
   minTransferBufferMin?: number;
   polyline?: [number, number][];
   steps: string[];
+  turnSteps?: TurnStep[];
+  lineDetail?: TransitLineDetail;
   warnings: TimeValidationWarning[];
 }
 
@@ -312,3 +314,49 @@ export interface CitySurvivalCard {
 
 export type MapLayerStyle = 'standard' | 'satellite' | 'terrain' | 'dark';
 export type AppTab = 'explore' | 'planner' | 'routing' | 'footprint' | 'toolkit';
+
+export interface TurnStep {
+  instruction: string;
+  streetName: string;
+  distanceMeters: number;
+  durationSec: number;
+  maneuverType: string;
+  modifier?: string;
+  location: [number, number];
+}
+
+export interface TransitStop {
+  nameZh: string;
+  nameEn: string;
+  exitHint?: string;
+}
+
+export interface TransitLineDetail {
+  lineNameZh: string;
+  lineNameEn: string;
+  trainNumber?: string;
+  directionZh: string;
+  directionEn: string;
+  boardStop: TransitStop;
+  alightStop: TransitStop;
+  intermediateStops: TransitStop[];
+  totalStops: number;
+}
+
+export interface ActiveNavigationState {
+  option: TransitOption;
+  originName: string;
+  destName: string;
+  destCoords: GeoPoint;
+  currentStepIndex: number;
+  voiceEnabled: boolean;
+}
+
+export interface ExternalPreviewTarget {
+  title: string;
+  url: string;
+  platformId: string;
+  badge?: string;
+  poiId?: string;
+  contextHint?: string;
+}

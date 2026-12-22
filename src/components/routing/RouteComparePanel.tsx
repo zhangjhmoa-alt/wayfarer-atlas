@@ -11,9 +11,14 @@ import {
   Footprints,
   Repeat,
   Navigation,
+  LocateFixed,
+  ChevronDown,
+  ChevronUp,
+  Play,
+  Ticket,
 } from 'lucide-react';
 import type { POI, TransitOption, TransportMode, Trip } from '../../types';
-import { useAppStore } from '../../stores/useAppStore';
+import { MY_LOCATION_POI_ID, useAppStore } from '../../stores/useAppStore';
 import { computeAllTransitOptions } from '../../services/routeValidator';
 import {
   buildIntercityLinks,
@@ -50,15 +55,68 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
     withLargeLuggage,
     setWithLargeLuggage,
     setActiveRouteOverlay,
+    userLocation,
+    setUserLocation,
+    setTrackingGps,
+    startNavigation,
+    openExternalPreview,
   } = useAppStore();
 
   const [options, setOptions] = useState<TransitOption[]>([]);
   const [selectedId, setSelectedId] = useState<string>('opt-subway');
+  const [expandedStopsId, setExpandedStopsId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [subTab, setSubTab] = useState<'all8' | 'taxi' | 'intercity'>('all8');
 
-  const origin = pois.find((p) => p.id === routeOriginPoiId) ?? pois[0];
+  const myLocationPoi: POI | null = userLocation
+    ? {
+        id: MY_LOCATION_POI_ID,
+        city: '当前位置',
+        country: '',
+        category: 'transit_hub',
+        name: { zh: '我的当前位置', en: 'My Current Location' },
+        coords: userLocation,
+        address: `${userLocation.lat.toFixed(4)}, ${userLocation.lng.toFixed(4)}`,
+        images: [],
+        tags: [],
+        isBookmarked: false,
+        openingHoursText: '24h',
+        closedDays: [],
+        ratings: [],
+        highlights: [],
+        pitfallWarnings: [],
+      }
+    : null;
+
+  const origin =
+    routeOriginPoiId === MY_LOCATION_POI_ID && myLocationPoi
+      ? myLocationPoi
+      : pois.find((p) => p.id === routeOriginPoiId) ?? pois[0];
   const dest = pois.find((p) => p.id === routeDestPoiId) ?? pois[1];
+
+  const handleUseMyLocationAsOrigin = () => {
+    setTrackingGps(true);
+    if (userLocation) {
+      setRouteOriginPoiId(MY_LOCATION_POI_ID);
+      return;
+    }
+    if (!navigator.geolocation) {
+      setUserLocation({ lat: 34.6698, lng: 135.5011 });
+      setRouteOriginPoiId(MY_LOCATION_POI_ID);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setRouteOriginPoiId(MY_LOCATION_POI_ID);
+      },
+      () => {
+        setUserLocation({ lat: 34.6698, lng: 135.5011 });
+        setRouteOriginPoiId(MY_LOCATION_POI_ID);
+      },
+      { enableHighAccuracy: true, timeout: 6000 }
+    );
+  };
 
   useEffect(() => {
     if (!origin || !dest || origin.id === dest.id) return;
@@ -83,7 +141,7 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
     return () => {
       cancelled = true;
     };
-  }, [origin?.id, dest?.id, departureTime, withLargeLuggage]);
+  }, [origin?.id, origin?.coords.lat, origin?.coords.lng, dest?.id, departureTime, withLargeLuggage]);
 
   const handleSelectOption = (opt: TransitOption) => {
     setSelectedId(opt.id);
@@ -99,6 +157,7 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
   if (!origin || !dest) return null;
 
   const swapPoints = () => {
+    if (routeOriginPoiId === MY_LOCATION_POI_ID) return;
     const o = routeOriginPoiId;
     setRouteOriginPoiId(routeDestPoiId);
     setRouteDestPoiId(o);
@@ -106,31 +165,44 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
 
   const navLinks = buildNavigationLinks(origin.coords, dest.coords, origin.name.zh, dest.name.zh);
   const rideLinks = buildRideHailingLinks(origin.coords, dest.coords, dest.name);
-  const intercityLinks = buildIntercityLinks('Osaka', 'Kyoto', trip?.startDate ?? '2026-04-11');
+  const intercityLinks = buildIntercityLinks(origin.city || 'Osaka', dest.city || 'Kyoto', trip?.startDate ?? '2026-04-11');
   const taxiOption = options.find((o) => o.mode === 'taxi_drive');
 
   return (
     <div className="space-y-4 pb-6">
       <div>
-        <h2 className="text-base font-bold text-slate-900">全交通 8 方式对比与防坑校验</h2>
-        <p className="text-xs text-slate-500">OSRM 真实路网算路 · 点击任意方案立即在地图高亮折线</p>
+        <h2 className="text-base font-bold text-slate-900">全交通 8 方式 · 双语站牌与逐向导航</h2>
+        <p className="text-xs text-slate-500">OSRM 真实道路逐向指引 · 支持一键进入专注导航模式</p>
       </div>
 
-      {/* 起终点选择器 + 出发时间 + 大件行李开关 */}
+      {/* 起终点选择器 + 我的位置一键设为起点 */}
       <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
         <div className="flex items-center gap-2">
           <div className="flex-1 space-y-1.5 min-w-0">
-            <select
-              value={origin.id}
-              onChange={(e) => setRouteOriginPoiId(e.target.value)}
-              className="w-full px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-800"
-            >
-              {pois.map((p) => (
-                <option key={p.id} value={p.id}>
-                  起点：{p.city} · {p.name.zh}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={origin.id}
+                onChange={(e) => setRouteOriginPoiId(e.target.value)}
+                className="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-800"
+              >
+                {myLocationPoi && (
+                  <option value={MY_LOCATION_POI_ID}>📍 起点：我的当前位置（GPS 实时）</option>
+                )}
+                {pois.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    起点：{p.city} · {p.name.zh}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={handleUseMyLocationAsOrigin}
+                className="px-2.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-[11px] font-bold flex items-center gap-1 shrink-0 transition"
+                title="一键将我的当前位置设为起点"
+              >
+                <LocateFixed className="w-3.5 h-3.5" />
+                我的位置
+              </button>
+            </div>
             <select
               value={dest.id}
               onChange={(e) => setRouteDestPoiId(e.target.value)}
@@ -194,7 +266,7 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
             subTab === 'taxi' ? 'bg-white text-orange-600 shadow-sm' : 'text-slate-600'
           }`}
         >
-          一键打车/导航
+          打车/外部导航
         </button>
         <button
           onClick={() => setSubTab('intercity')}
@@ -212,7 +284,7 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
           {loading && (
             <div className="py-6 flex items-center justify-center gap-2 text-xs text-indigo-600">
               <Loader2 className="w-4 h-4 animate-spin" />
-              正在通过 OSRM 开源路网计算精确路径...
+              正在通过 OSRM 真实路网计算精确路径与逐向指引...
             </div>
           )}
 
@@ -221,22 +293,28 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
               const meta = MODE_META[opt.mode];
               const isSelected = selectedId === opt.id;
               const cny = Math.round(opt.estimatedCost.amount * jpyToCny);
+              const stopsExpanded = expandedStopsId === opt.id;
 
               return (
                 <div
                   key={opt.id}
                   onClick={() => handleSelectOption(opt)}
-                  className={`p-3.5 rounded-2xl border cursor-pointer transition space-y-2 ${
+                  className={`p-3.5 rounded-2xl border cursor-pointer transition space-y-2.5 ${
                     isSelected
                       ? 'bg-indigo-50/60 border-indigo-500 shadow-sm'
                       : 'bg-white border-slate-200 hover:border-slate-300'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-lg">{meta.emoji}</span>
+                    <div className="flex items-start gap-2 min-w-0">
+                      <span className="text-lg mt-0.5">{meta.emoji}</span>
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 truncate">{opt.modeLabel}</div>
+                        <div className="text-xs font-bold text-slate-900 leading-snug">{opt.modeLabel}</div>
+                        {opt.lineDetail?.trainNumber && (
+                          <div className="text-[11px] font-semibold text-indigo-700 mt-0.5">
+                            {opt.lineDetail.trainNumber} · {opt.lineDetail.directionZh} ({opt.lineDetail.directionEn})
+                          </div>
+                        )}
                         <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
                           <span>{opt.distanceKm} km</span>
                           <span className="flex items-center gap-0.5">
@@ -292,12 +370,115 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
                   )}
 
                   {isSelected && (
-                    <div className="pt-1 border-t border-indigo-200/70 space-y-1 text-xs text-slate-700">
-                      {opt.steps.map((s, idx) => (
-                        <div key={idx}>
-                          {idx + 1}. {s}
+                    <div className="pt-2 border-t border-indigo-200/70 space-y-2.5">
+                      {/* 开始专注导航按钮 */}
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            startNavigation(opt, origin.name.zh, dest.name.zh, dest.coords);
+                          }}
+                          className="flex-1 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          开始导航（逐向指引 + 语音播报）
+                        </button>
+                        {(opt.mode === 'train_hsr' || opt.mode === 'special') && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSubTab('intercity');
+                            }}
+                            className="px-3 py-2.5 rounded-xl bg-white border border-indigo-200 text-indigo-700 text-xs font-bold flex items-center gap-1"
+                          >
+                            <Ticket className="w-3.5 h-3.5" /> 购票
+                          </button>
+                        )}
+                      </div>
+
+                      {/* 公共交通：可展开完整中英文双语途经站点列表 */}
+                      {opt.lineDetail && (
+                        <div className="p-2.5 rounded-xl bg-white border border-indigo-100 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="text-[11px] font-bold text-slate-800">
+                              {opt.lineDetail.boardStop.nameZh} ({opt.lineDetail.boardStop.nameEn}) →{' '}
+                              {opt.lineDetail.alightStop.nameZh} ({opt.lineDetail.alightStop.nameEn})
+                            </div>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedStopsId(stopsExpanded ? null : opt.id);
+                              }}
+                              className="text-[11px] font-bold text-blue-600 flex items-center gap-0.5 shrink-0"
+                            >
+                              共 {opt.lineDetail.totalStops} 站
+                              {stopsExpanded ? (
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+
+                          {stopsExpanded && (
+                            <div className="pl-2.5 border-l-2 border-indigo-400 space-y-1.5 text-[11px]">
+                              <div>
+                                <span className="font-bold text-emerald-700">上车站：</span>
+                                <span className="font-semibold text-slate-900">
+                                  {opt.lineDetail.boardStop.nameZh}
+                                </span>{' '}
+                                <span className="text-slate-500">{opt.lineDetail.boardStop.nameEn}</span>
+                                {opt.lineDetail.boardStop.exitHint && (
+                                  <div className="text-[10px] text-slate-500">
+                                    乘车提示：{opt.lineDetail.boardStop.exitHint}
+                                  </div>
+                                )}
+                              </div>
+                              {opt.lineDetail.intermediateStops.map((st, sIdx) => (
+                                <div key={sIdx} className="text-slate-600">
+                                  • {st.nameZh}{' '}
+                                  <span className="text-slate-400">{st.nameEn}</span>
+                                </div>
+                              ))}
+                              <div>
+                                <span className="font-bold text-rose-600">下车站：</span>
+                                <span className="font-semibold text-slate-900">
+                                  {opt.lineDetail.alightStop.nameZh}
+                                </span>{' '}
+                                <span className="text-slate-500">{opt.lineDetail.alightStop.nameEn}</span>
+                                {opt.lineDetail.alightStop.exitHint && (
+                                  <div className="text-[10px] text-indigo-700 font-medium">
+                                    出口提示：{opt.lineDetail.alightStop.exitHint}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
                         </div>
-                      ))}
+                      )}
+
+                      {/* 逐向街道指引列表 */}
+                      {opt.turnSteps && opt.turnSteps.length > 0 && (
+                        <div className="space-y-1 text-xs text-slate-700">
+                          <div className="text-[11px] font-bold text-slate-500">
+                            逐向路线指引（{opt.turnSteps.length} 步）
+                          </div>
+                          {opt.turnSteps.slice(0, 8).map((ts, idx) => (
+                            <div key={idx} className="flex items-start justify-between gap-2 text-[11px] py-0.5">
+                              <span>
+                                {idx + 1}. {ts.instruction}
+                              </span>
+                              {ts.distanceMeters > 0 && (
+                                <span className="text-slate-400 shrink-0 font-mono">
+                                  {ts.distanceMeters >= 1000
+                                    ? `${(ts.distanceMeters / 1000).toFixed(1)}km`
+                                    : `${ts.distanceMeters}m`}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -306,7 +487,7 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
         </div>
       )}
 
-      {/* 2. 打车聚合面板 + 实景导航接力 */}
+      {/* 2. 打车聚合面板 + 外部导航接力（统一走站内外部平台抽屉） */}
       {subTab === 'taxi' && (
         <div className="space-y-3">
           {taxiOption && (
@@ -327,41 +508,55 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
             <h3 className="text-xs font-bold text-slate-500 uppercase">一键唤起打车 App（已带入坐标）</h3>
             <div className="grid grid-cols-2 gap-2">
               {rideLinks.map((l) => (
-                <a
+                <button
                   key={l.id}
-                  href={l.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="p-3 rounded-2xl bg-white border border-slate-200 hover:border-orange-400 flex items-center justify-between transition"
+                  onClick={() =>
+                    openExternalPreview({
+                      title: l.label,
+                      url: l.url,
+                      platformId: l.id,
+                      badge: l.badge,
+                      poiId: dest.id,
+                      contextHint: `${origin.name.zh} → ${dest.name.zh}`,
+                    })
+                  }
+                  className="p-3 rounded-2xl bg-white border border-slate-200 hover:border-orange-400 flex items-center justify-between text-left transition"
                 >
                   <div>
                     <div className="text-xs font-bold text-slate-900">{l.label}</div>
                     <div className="text-[10px] text-slate-500">{l.badge}</div>
                   </div>
                   <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
-                </a>
+                </button>
               ))}
             </div>
           </div>
 
           <div className="space-y-2">
             <h3 className="text-xs font-bold text-slate-500 uppercase flex items-center gap-1">
-              <Navigation className="w-3.5 h-3.5" /> 手机实景导航接力
+              <Navigation className="w-3.5 h-3.5" /> 外部实景导航接力
             </h3>
             <div className="space-y-1.5">
               {navLinks.map((l) => (
-                <a
+                <button
                   key={l.id}
-                  href={l.url}
-                  target="_blank"
-                  rel="noreferrer"
+                  onClick={() =>
+                    openExternalPreview({
+                      title: l.label,
+                      url: l.url,
+                      platformId: l.id,
+                      badge: l.badge,
+                      poiId: dest.id,
+                      contextHint: `${origin.name.zh} → ${dest.name.zh}`,
+                    })
+                  }
                   className="w-full p-3 rounded-2xl bg-slate-900 text-white text-xs font-semibold flex items-center justify-between"
                 >
                   <span>
                     {l.label} <span className="text-slate-400 font-normal ml-1">({l.badge})</span>
                   </span>
                   <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                </button>
               ))}
             </div>
           </div>
@@ -401,22 +596,29 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
           ))}
 
           <div>
-            <h3 className="text-xs font-bold text-slate-500 uppercase mb-2">全平台一键购票与比价直达</h3>
+            <h3 className="text-xs font-bold text-slate-500 uppercase mb-2">全平台购票与比价直达（站内智能抽屉）</h3>
             <div className="grid grid-cols-2 gap-2">
               {intercityLinks.map((l) => (
-                <a
+                <button
                   key={l.id}
-                  href={l.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="p-2.5 rounded-2xl bg-white border border-slate-200 hover:border-sky-400 flex items-center justify-between transition"
+                  onClick={() =>
+                    openExternalPreview({
+                      title: l.label,
+                      url: l.url,
+                      platformId: l.id,
+                      badge: l.badge,
+                      poiId: dest.id,
+                      contextHint: `${origin.city} → ${dest.city} (${trip?.startDate ?? '2026-04-11'})`,
+                    })
+                  }
+                  className="p-2.5 rounded-2xl bg-white border border-slate-200 hover:border-sky-400 flex items-center justify-between text-left transition"
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-slate-800 truncate">{l.label}</div>
                     <div className="text-[10px] text-slate-500">{l.badge}</div>
                   </div>
                   <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                </a>
+                </button>
               ))}
             </div>
           </div>

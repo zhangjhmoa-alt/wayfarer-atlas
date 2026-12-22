@@ -1,4 +1,4 @@
-﻿import html2canvas from 'html2canvas';
+import html2canvas from 'html2canvas';
 import { db } from '../db/schema';
 import { blobToDataUrl } from '../db/mediaStorage';
 import type { ExpenseEntry, FootprintRecord, Trip } from '../types';
@@ -153,4 +153,3 @@ export async function exportStandaloneHtmlJournal(
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   triggerDownload(blob, `${trip.title.replace(/[\/:*?"<>|]/g, '_')}_游记纪念册.html`);
 }
-

@@ -39,7 +39,7 @@ export function scoreHotelValue(hotel: POI): { score: number; minPriceJpy: numbe
 
 export const HotelSmartPicker: React.FC<HotelSmartPickerProps> = ({ poi, allHotels, jpyToCny }) => {
   const hotel = poi.hotelInfo;
-  const { setSelectedPoiId, flyTo } = useAppStore();
+  const { setSelectedPoiId, flyTo, openExternalPreview } = useAppStore();
   const [platform, setPlatform] = useState<HotelPriceQuote['platform']>('agoda');
   const [priceInput, setPriceInput] = useState('');
 
@@ -167,16 +167,23 @@ export const HotelSmartPicker: React.FC<HotelSmartPickerProps> = ({ poi, allHote
 
         <div className="flex flex-wrap gap-1.5 pt-1">
           {links.map((l) => (
-            <a
+            <button
               key={l.id}
-              href={l.url}
-              target="_blank"
-              rel="noreferrer"
+              onClick={() =>
+                openExternalPreview({
+                  title: l.label,
+                  url: l.url,
+                  platformId: l.id,
+                  badge: l.badge,
+                  poiId: poi.id,
+                  contextHint: `${poi.city} · ${poi.name.zh}`,
+                })
+              }
               className="px-2.5 py-1.5 rounded-xl bg-violet-50 hover:bg-violet-100 text-xs font-medium text-violet-800 flex items-center gap-1 transition"
             >
               {l.label}
               <ExternalLink className="w-3 h-3" />
-            </a>
+            </button>
           ))}
         </div>
       </div>
