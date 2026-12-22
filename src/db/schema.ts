@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { addDaysIso, calcDurationMinutes } from '../services/plannerEngine';
 import type {
   POI,
   Trip,
@@ -48,7 +49,43 @@ export const db = new WayfarerDB();
 
 export async function seedDatabaseIfEmpty(): Promise<void> {
   const tripCount = await db.trips.count();
-  if (tripCount > 0) return;
+  if (tripCount > 0) {
+    // V3 阶段 1 无损数据修正：更新旧缓存中的大阪城错图/过期票价与示范行程日期，不动用户自建数据
+    const migKey = 'wayfarer_v3_stage1_p0_migrated';
+    try {
+      if (!localStorage.getItem(migKey)) {
+        const osakaPoi = SEED_POIS.find((p) => p.id === 'poi-osaka-castle');
+        if (osakaPoi && (await db.pois.get('poi-osaka-castle'))) {
+          await db.pois.update('poi-osaka-castle', {
+            images: osakaPoi.images,
+            attractionInfo: osakaPoi.attractionInfo,
+            dataProvenance: osakaPoi.dataProvenance,
+          });
+        }
+        const existingSeedTrip = await db.trips.get(SEED_TRIP.id);
+        if (existingSeedTrip) {
+          await db.trips.update(SEED_TRIP.id, {
+            title: SEED_TRIP.title,
+            isDemo: true,
+            startDate: SEED_TRIP.startDate,
+            endDate: SEED_TRIP.endDate,
+            days: existingSeedTrip.days.map((d, idx) => ({
+              ...d,
+              date: addDaysIso(SEED_TRIP.startDate, idx),
+              items: d.items.map((it) => ({
+                ...it,
+                durationMin: calcDurationMinutes(it.startTime, it.endTime),
+              })),
+            })),
+          });
+        }
+        localStorage.setItem(migKey, '1');
+      }
+    } catch {
+      // 忽略私密模式或存储受限
+    }
+    return;
+  }
 
   await db.transaction(
     'rw',

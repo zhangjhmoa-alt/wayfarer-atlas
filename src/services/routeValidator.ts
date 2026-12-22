@@ -8,6 +8,8 @@ import type {
   TurnStep,
 } from '../types';
 
+export const INTERCITY_MIN_DISTANCE_KM = 35;
+
 export function haversineKm(a: GeoPoint, b: GeoPoint): number {
   const R = 6371;
   const dLat = ((b.lat - a.lat) * Math.PI) / 180;
@@ -18,6 +20,44 @@ export function haversineKm(a: GeoPoint, b: GeoPoint): number {
     sinLat * sinLat +
     Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * sinLng * sinLng;
   return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function normalizeCityName(city: string): string {
+  return city
+    .trim()
+    .replace(/市$|府$|都$|县$/g, '')
+    .toLowerCase();
+}
+
+/** 严格城际边界校验：同城或直线距离 < 35km 严禁触发跨城比价 */
+export function evaluateIntercityEligibility(
+  origin: POI,
+  dest: POI
+): { eligible: boolean; straightKm: number; reason: string } {
+  const straightKm = Number(Math.max(0.1, haversineKm(origin.coords, dest.coords)).toFixed(1));
+  const c1 = normalizeCityName(origin.city || '');
+  const c2 = normalizeCityName(dest.city || '');
+  const sameCity = Boolean(c1 && c2 && (c1 === c2 || c1.includes(c2) || c2.includes(c1)));
+
+  if (sameCity) {
+    return {
+      eligible: false,
+      straightKm,
+      reason: `起终点均位于「${dest.city || origin.city}」同城范围内（直线约 ${straightKm} km），仅展示市内交通方案`,
+    };
+  }
+  if (straightKm < INTERCITY_MIN_DISTANCE_KM) {
+    return {
+      eligible: false,
+      straightKm,
+      reason: `两地直线距离仅 ${straightKm} km（不足 ${INTERCITY_MIN_DISTANCE_KM} km 城际阈值），仅展示市内/近郊交通`,
+    };
+  }
+  return {
+    eligible: true,
+    straightKm,
+    reason: `跨城路线（${origin.city} → ${dest.city}，直线约 ${straightKm} km）`,
+  };
 }
 
 function parseTimeToMinutes(hhmm: string): number {
@@ -41,14 +81,14 @@ export function validateTransitOption(
       warnings.push({
         severity: 'warning',
         code: 'BEFORE_FIRST_TRAIN',
-        message: `早于首班车（首班 ${option.firstDeparture}），需等待或改乘打车`,
+        message: `早于常规首班参考时间（约 ${option.firstDeparture}），建议核对官网时刻或改乘打车`,
       });
     }
     if (depMin > lastMin || arrMin > lastMin + 25) {
       warnings.push({
         severity: 'danger',
         code: 'PAST_LAST_TRAIN',
-        message: `风险：出发或换乘时已过末班车（末班 ${option.lastDeparture}），请改乘打车/夜间巴士`,
+        message: `风险：出发或换乘可能晚于末班参考时间（约 ${option.lastDeparture}），请核对官网或改乘打车`,
       });
     }
   }
@@ -57,7 +97,7 @@ export function validateTransitOption(
     warnings.push({
       severity: 'warning',
       code: 'TIGHT_TRANSFER',
-      message: `换乘缓冲仅 ${option.minTransferBufferMin} 分钟（不足 5 分钟），不熟悉站台易误车`,
+      message: `换乘缓冲估算仅 ${option.minTransferBufferMin} 分钟（不足 5 分钟），不熟悉站台易误车`,
     });
   }
 
@@ -76,7 +116,7 @@ export function validateTransitOption(
     warnings.push({
       severity: 'info',
       code: 'PEAK_CONGESTION',
-      message: '当前处于早晚高峰拥堵时段，地面交通耗时可能增加 20%-35%',
+      message: '当前处于早晚高峰时段，地面交通耗时可能增加 20%-35%',
     });
   }
 
@@ -208,22 +248,13 @@ function buildFallbackTurnSteps(origin: POI, dest: POI, distKm: number, verb: st
   const halfMeters = Math.max(120, Math.round((distKm * 1000) / 2));
   return [
     {
-      instruction: `从 ${origin.name.zh} 出发，沿主干道${verb} ${formatDistanceZh(halfMeters)}`,
-      streetName: `${origin.city}主干道`,
-      distanceMeters: halfMeters,
-      durationSec: Math.round((halfMeters / 80) * 60),
+      instruction: `实时路网接口暂不可用，以下为直线估算：从 ${origin.name.zh} 朝 ${dest.name.zh} 方向${verb}约 ${formatDistanceZh(halfMeters * 2)}`,
+      streetName: '估算方向（建议打开官方地图导航）',
+      distanceMeters: halfMeters * 2,
+      durationSec: Math.round((halfMeters * 2 / 80) * 60),
       maneuverType: 'depart',
       modifier: 'straight',
       location: [origin.coords.lat, origin.coords.lng],
-    },
-    {
-      instruction: `继续直行 ${formatDistanceZh(halfMeters)} 朝 ${dest.name.zh} 方向前进`,
-      streetName: `${dest.name.zh} 周边道路`,
-      distanceMeters: halfMeters,
-      durationSec: Math.round((halfMeters / 80) * 60),
-      maneuverType: 'continue',
-      modifier: 'straight',
-      location: [(origin.coords.lat + dest.coords.lat) / 2, (origin.coords.lng + dest.coords.lng) / 2],
     },
     {
       instruction: `抵达目的地 ${dest.name.zh}`,
@@ -236,7 +267,110 @@ function buildFallbackTurnSteps(origin: POI, dest: POI, distKm: number, verb: st
   ];
 }
 
-function buildBilingualTransitDetails(
+function buildGoogleTransitUrl(origin: GeoPoint, dest: GeoPoint): string {
+  return `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lng}&destination=${dest.lat},${dest.lng}&travelmode=transit`;
+}
+
+/** 根据真实地理坐标/地标匹配可信的参考站台，彻底杜绝 M16 梅田张冠李戴为大阪城等错误 */
+function resolveOsakaVerifiedTransit(origin: POI, dest: POI): {
+  subway: TransitLineDetail;
+  train_hsr: TransitLineDetail;
+} | null {
+  const destText = `${dest.name.zh} ${dest.name.en} ${dest.id}`.toLowerCase();
+  const originText = `${origin.name.zh} ${origin.name.en} ${origin.id}`.toLowerCase();
+
+  const isDestOsakaCastle = /大阪城|osaka castle|osakajokoen/.test(destText);
+  const isOriginNambaArea = /难波|道顿堀|心斋桥|美津之|黑门|cross hotel|namba|shinsaibashi/.test(originText);
+  const isDestUmeda = /梅田|umeda/.test(destText);
+
+  if (isDestOsakaCastle) {
+    return {
+      subway: {
+        lineNameZh: isOriginNambaArea
+          ? '大阪 Metro 御堂筋线 → 中央线（本町换乘）'
+          : '大阪 Metro 中央线 / 谷町线',
+        lineNameEn: isOriginNambaArea
+          ? 'Osaka Metro Midosuji Line → Chuo Line (Transfer at Honmachi)'
+          : 'Osaka Metro Chuo Line / Tanimachi Line',
+        directionZh: '往 谷町四丁目(C18/T23) / 森之宫(C19/N20) 方向',
+        directionEn: 'Towards Tanimachi 4-chome (C18/T23) / Morinomiya (C19/N20)',
+        boardStop: isOriginNambaArea
+          ? { nameZh: '难波站 (M20)', nameEn: 'Namba Station (M20)', exitHint: '乘坐御堂筋线往梅田方向 2 站至本町换乘中央线' }
+          : { nameZh: `${origin.name.zh} 附近地铁站`, nameEn: `Nearest Metro to ${origin.name.en}` },
+        intermediateStops: isOriginNambaArea
+          ? [
+              { nameZh: '心斋桥站 (M19)', nameEn: 'Shinsaibashi Station (M19)' },
+              { nameZh: '本町站 (M18 / C16 · 换乘中央线往长田方向)', nameEn: 'Honmachi Station (M18 → C16 Transfer)' },
+              { nameZh: '堺筋本町站 (C17)', nameEn: 'Sakaisuji-Hommachi Station (C17)' },
+            ]
+          : [{ nameZh: '可乘谷町线至天满桥(T22)或中央线至森之宫(C19)', nameEn: 'Via Temmabashi (T22) or Morinomiya (C19)' }],
+        alightStop: {
+          nameZh: '谷町四丁目站 (C18/T23) · 备选：森之宫站 (C19/N20) / 天满桥站 (T22)',
+          nameEn: 'Tanimachi 4-chome (C18/T23) / Morinomiya (C19/N20) / Temmabashi (T22)',
+          exitHint: '1B 或 9 号出口步行约 10-15 分钟至天守阁；带行李优先森之宫 3-B 出口直梯',
+        },
+        totalStops: isOriginNambaArea ? 4 : 3,
+      },
+      train_hsr: {
+        lineNameZh: 'JR 大阪环状线（外环/内环）',
+        lineNameEn: 'JR Osaka Loop Line',
+        directionZh: '往 大阪城公园站 / 森之宫站 方向',
+        directionEn: 'Towards Osakajokoen / Morinomiya Station',
+        boardStop: {
+          nameZh: 'JR 难波 / 天王寺 / 大阪站（按出发地就近换乘环状线）',
+          nameEn: 'JR Osaka Loop Line Transfer Hub',
+        },
+        intermediateStops: [
+          { nameZh: '鹤桥站', nameEn: 'Tsuruhashi Station' },
+          { nameZh: '森之宫站（大阪城南侧入口）', nameEn: 'Morinomiya Station' },
+        ],
+        alightStop: {
+          nameZh: 'JR 大阪城公园站（备选：JR 森之宫站）',
+          nameEn: 'JR Osakajokoen Station (Alt: JR Morinomiya)',
+          exitHint: '南口出站穿过大阪城公园步行约 15 分钟至天守阁',
+        },
+        totalStops: 3,
+      },
+    };
+  }
+
+  if (isDestUmeda && isOriginNambaArea) {
+    return {
+      subway: {
+        lineNameZh: '大阪 Metro 御堂筋线',
+        lineNameEn: 'Osaka Metro Midosuji Line',
+        directionZh: '往 梅田(M16) / 新大阪 / 箕面萱野 方向',
+        directionEn: 'Bound for Umeda (M16) / Shin-Osaka',
+        boardStop: { nameZh: '难波站 (M20)', nameEn: 'Namba Station (M20)', exitHint: '北改札口方向' },
+        intermediateStops: [
+          { nameZh: '心斋桥站 (M19)', nameEn: 'Shinsaibashi Station (M19)' },
+          { nameZh: '本町站 (M18)', nameEn: 'Honmachi Station (M18)' },
+          { nameZh: '淀屋桥站 (M17)', nameEn: 'Yodoyabashi Station (M17)' },
+        ],
+        alightStop: {
+          nameZh: '梅田站 (M16)',
+          nameEn: 'Umeda Station (M16)',
+          exitHint: '北改札口出站步行约 8-10 分钟至梅田蓝天大厦',
+        },
+        totalStops: 4,
+      },
+      train_hsr: {
+        lineNameZh: 'JR 大和路线 → 大阪环状线',
+        lineNameEn: 'JR Yamatoji Line → Osaka Loop Line',
+        directionZh: '往 JR 大阪站 方向',
+        directionEn: 'Bound for JR Osaka Station',
+        boardStop: { nameZh: 'JR 难波站', nameEn: 'JR Namba Station' },
+        intermediateStops: [{ nameZh: '今宫 / 新今宫站（换乘环状线）', nameEn: 'Shin-Imamiya Transfer' }],
+        alightStop: { nameZh: 'JR 大阪站', nameEn: 'JR Osaka Station', exitHint: '中央北口出站' },
+        totalStops: 4,
+      },
+    };
+  }
+
+  return null;
+}
+
+function buildReferenceTransitDetails(
   origin: POI,
   dest: POI,
   isIntercity: boolean
@@ -245,212 +379,122 @@ function buildBilingualTransitDetails(
   const isNaraDest = dest.city.includes('奈良') || dest.name.en.toLowerCase().includes('nara');
 
   if (isIntercity) {
-    const destHubZh = isKyotoDest ? '京都河原町站' : isNaraDest ? '近铁奈良站' : `${dest.city}中央站`;
-    const destHubEn = isKyotoDest ? 'Kyoto-Kawaramachi Station' : isNaraDest ? 'Kintetsu-Nara Station' : `${dest.city} Central Station`;
+    const destHubZh = isKyotoDest ? '京都河原町站 / 京都站' : isNaraDest ? '近铁奈良站' : `${dest.city}中心枢纽站`;
+    const destHubEn = isKyotoDest ? 'Kyoto-Kawaramachi / Kyoto Station' : isNaraDest ? 'Kintetsu-Nara Station' : `${dest.city} Central Hub`;
 
     return {
       subway: {
-        lineNameZh: isNaraDest ? '近铁奈良线（快速急行）' : '阪急京都本线（特急）',
-        lineNameEn: isNaraDest ? 'Kintetsu Nara Line (Rapid Express)' : 'Hankyu Kyoto Main Line (Limited Express)',
-        trainNumber: isNaraDest ? '近铁快速急行 · 3833' : '阪急特急 · HK-01→HK-86',
-        directionZh: `往 ${destHubZh} 方向`,
-        directionEn: `Bound for ${destHubEn}`,
-        boardStop: { nameZh: '大阪梅田站', nameEn: 'Osaka-Umeda Station', exitHint: '3楼中央改札口 / 3F Central Gate' },
-        intermediateStops: isNaraDest
-          ? [
-              { nameZh: '鹤桥站', nameEn: 'Tsuruhashi Station' },
-              { nameZh: '生驹站', nameEn: 'Ikoma Station' },
-              { nameZh: '大和西大寺站', nameEn: 'Yamato-Saidaiji Station' },
-              { nameZh: '新大宫站', nameEn: 'Shin-Omiya Station' },
-            ]
-          : [
-              { nameZh: '十三站', nameEn: 'Juso Station' },
-              { nameZh: '淡路站', nameEn: 'Awaji Station' },
-              { nameZh: '茨木市站', nameEn: 'Ibaraki-shi Station' },
-              { nameZh: '高槻市站', nameEn: 'Takatsuki-shi Station' },
-              { nameZh: '长冈天神站', nameEn: 'Nagaoka-Tenjin Station' },
-              { nameZh: '桂站', nameEn: 'Katsura Station' },
-              { nameZh: '乌丸站', nameEn: 'Karasuma Station' },
-            ],
-        alightStop: { nameZh: destHubZh, nameEn: destHubEn, exitHint: '1B 出口（带直梯）/ Exit 1B (Elevator)' },
+        lineNameZh: isNaraDest ? '近铁奈良线（参考线路）' : isKyotoDest ? '阪急京都本线（参考线路）' : '城际私铁/轨道快线（估算）',
+        lineNameEn: isNaraDest ? 'Kintetsu Nara Line (Ref)' : isKyotoDest ? 'Hankyu Kyoto Main Line (Ref)' : 'Intercity Rail (Estimated)',
+        directionZh: `往 ${destHubZh} 方向（具体车次请查实时时刻表）`,
+        directionEn: `Towards ${destHubEn} (Check live timetable)`,
+        boardStop: { nameZh: `${origin.city}中心枢纽站`, nameEn: `${origin.city} Central Hub` },
+        intermediateStops: [{ nameZh: '途经主要停靠站以当日实际快慢车种为准', nameEn: 'Intermediate stops depend on express/local service' }],
+        alightStop: { nameZh: destHubZh, nameEn: destHubEn },
         totalStops: isNaraDest ? 5 : 8,
       },
       train_hsr: {
-        lineNameZh: 'JR 京都线（新快速）',
-        lineNameEn: 'JR Kyoto Line (Special Rapid Service)',
-        trainNumber: 'JR 新快速 3452M · 8号站台',
-        directionZh: '往 京都 / 野洲 方向',
-        directionEn: 'Bound for Kyoto / Yasu',
-        boardStop: { nameZh: 'JR 大阪站', nameEn: 'JR Osaka Station', exitHint: '中央北口 8号站台 / Track 8' },
-        intermediateStops: [
-          { nameZh: '新大阪站', nameEn: 'Shin-Osaka Station' },
-          { nameZh: '高槻站', nameEn: 'Takatsuki Station' },
-        ],
-        alightStop: { nameZh: 'JR 京都站', nameEn: 'JR Kyoto Station', exitHint: '中央改札口 / Central Exit' },
+        lineNameZh: isKyotoDest ? 'JR 京都线 新快速（参考线路）' : `${origin.city}→${dest.city} 城际铁路/高铁（估算）`,
+        lineNameEn: isKyotoDest ? 'JR Kyoto Line Special Rapid (Ref)' : 'Intercity Train / HSR (Estimated)',
+        directionZh: `往 ${dest.city} 方向（具体班次以官网实时为准）`,
+        directionEn: `Towards ${dest.city} (Verify live schedule)`,
+        boardStop: { nameZh: `JR ${origin.city}站 / 城际火车站`, nameEn: `${origin.city} Rail Station` },
+        intermediateStops: isKyotoDest
+          ? [
+              { nameZh: '新大阪站', nameEn: 'Shin-Osaka Station' },
+              { nameZh: '高槻站', nameEn: 'Takatsuki Station' },
+            ]
+          : [{ nameZh: '中间停靠站以实时购票页为准', nameEn: 'See official booking page for stops' }],
+        alightStop: { nameZh: `JR ${dest.city}站 / 目的地火车站`, nameEn: `${dest.city} Rail Station` },
         totalStops: 3,
       },
       bus: {
-        lineNameZh: '关西城际高速巴士',
-        lineNameEn: 'Kansai Highway Express Bus',
-        trainNumber: '高速线 KE-102',
-        directionZh: `往 ${dest.city}站前 方向`,
-        directionEn: `Towards ${dest.city} Station`,
-        boardStop: { nameZh: '大阪难波 OCAT 巴士总站', nameEn: 'Osaka Namba OCAT Terminal', exitHint: '2F 6号乘车口 / Gate 6' },
-        intermediateStops: [
-          { nameZh: '梅田赫比斯广场', nameEn: 'Herbis Osaka' },
-          { nameZh: '名神高槻高速站', nameEn: 'Meishin Takatsuki' },
-        ],
-        alightStop: { nameZh: `${dest.city}八条口巴士站`, nameEn: `${dest.city} Hachijo Bus Terminal`, exitHint: '直达地面出口' },
-        totalStops: 3,
+        lineNameZh: `${origin.city}—${dest.city} 城际高速巴士（估算）`,
+        lineNameEn: `${origin.city}–${dest.city} Highway Bus (Ref)`,
+        directionZh: `往 ${dest.city} 巴士总站`,
+        directionEn: `Towards ${dest.city} Bus Terminal`,
+        boardStop: { nameZh: `${origin.city}长途巴士总站`, nameEn: `${origin.city} Bus Terminal` },
+        intermediateStops: [{ nameZh: '高速直达或经停主要枢纽', nameEn: 'Highway express / major hubs' }],
+        alightStop: { nameZh: `${dest.city}站前巴士总站`, nameEn: `${dest.city} Station Bus Terminal` },
+        totalStops: 2,
       },
       light_rail: {
-        lineNameZh: '京阪本线 + 岚电路面电车',
-        lineNameEn: 'Keihan Main Line + Randen Tram',
-        trainNumber: '京阪特急 KH-01 → 岚电 A1',
-        directionZh: '往 三条 / 岚山 方向',
-        directionEn: 'Towards Sanjo / Arashiyama',
-        boardStop: { nameZh: '淀屋桥站', nameEn: 'Yodoyabashi Station', exitHint: '西改札口 / West Gate' },
-        intermediateStops: [
-          { nameZh: '京桥站', nameEn: 'Kyobashi Station' },
-          { nameZh: '中书岛站', nameEn: 'Chushojima Station' },
-          { nameZh: '丹波桥站', nameEn: 'Tambabashi Station' },
-          { nameZh: '七条站', nameEn: 'Shichijo Station' },
-        ],
-        alightStop: { nameZh: '祇园四条站', nameEn: 'Gion-Shijo Station', exitHint: '6号出口 / Exit 6' },
+        lineNameZh: isKyotoDest ? '京阪本线等区域私铁（参考）' : '区域轻轨/市郊电车（估算）',
+        lineNameEn: isKyotoDest ? 'Keihan Main Line (Ref)' : 'Regional Light Rail (Ref)',
+        directionZh: `往 ${dest.city} 方向`,
+        directionEn: `Towards ${dest.city}`,
+        boardStop: { nameZh: `${origin.city}私铁始发站`, nameEn: `${origin.city} Private Rail Hub` },
+        intermediateStops: [{ nameZh: '停靠站以当日运行图为准', nameEn: 'Check live service map' }],
+        alightStop: { nameZh: `${dest.city}私铁枢纽站`, nameEn: `${dest.city} Private Rail Hub` },
         totalStops: 5,
       },
       special: {
-        lineNameZh: 'JR 特急 HARUKA 关空特快',
-        lineNameEn: 'JR Limited Express HARUKA',
-        trainNumber: 'HARUKA 18号 · 指定席 4号车',
-        directionZh: '往 京都 方向',
-        directionEn: 'Bound for Kyoto',
-        boardStop: { nameZh: '新大阪站', nameEn: 'Shin-Osaka Station', exitHint: '新干线换乘口 / Shinkansen Transfer' },
-        intermediateStops: [{ nameZh: '高槻站（部分停靠）', nameEn: 'Takatsuki Station' }],
-        alightStop: { nameZh: 'JR 京都站', nameEn: 'JR Kyoto Station', exitHint: '30号专属站台 / Platform 30' },
+        lineNameZh: isKyotoDest ? 'JR 特急 HARUKA 等指定席特快（参考）' : '观光专列 / 特色交通（估算）',
+        lineNameEn: isKyotoDest ? 'JR Limited Express HARUKA (Ref)' : 'Scenic Express / Special Transit (Ref)',
+        directionZh: `往 ${dest.city} 方向（需核对当日发车表）`,
+        directionEn: `Towards ${dest.city} (Verify timetable)`,
+        boardStop: { nameZh: `${origin.city}特快乘车枢纽`, nameEn: `${origin.city} Express Hub` },
+        intermediateStops: [{ nameZh: '部分班次仅停主要大站', nameEn: 'Limited stops' }],
+        alightStop: { nameZh: `${dest.city}中心站`, nameEn: `${dest.city} Station` },
         totalStops: 2,
       },
     };
   }
 
-  // 同城精细化双语轨道与公交详情
+  // 同城参考方案：优先使用经过地理核验的精确站名，其他城市不编造虚假站号/车次
+  const verifiedOsaka = resolveOsakaVerifiedTransit(origin, dest);
   const inKyoto = origin.city.includes('京都') || dest.city.includes('京都');
+  const cityLabel = dest.city || origin.city || '当地';
+
   return {
-    subway: {
-      lineNameZh: inKyoto ? '京都市营地铁 乌丸线' : '大阪 Metro 御堂筋线',
-      lineNameEn: inKyoto ? 'Kyoto Subway Karasuma Line' : 'Osaka Metro Midosuji Line',
-      trainNumber: inKyoto ? 'K11→K08 · 乌丸线' : 'M20→M16 · 御堂筋线',
-      directionZh: inKyoto ? '往 国际会馆 方向' : '往 梅田 / 新大阪 方向',
-      directionEn: inKyoto ? 'Bound for Kokusaikaikan' : 'Bound for Umeda / Shin-Osaka',
-      boardStop: {
-        nameZh: inKyoto ? '四条站' : '难波站',
-        nameEn: inKyoto ? 'Shijo Station' : 'Namba Station',
-        exitHint: inKyoto ? '北改札口 / North Gate' : '14号出口（带直梯）/ Exit 14',
-      },
-      intermediateStops: inKyoto
-        ? [
-            { nameZh: '乌丸御池站', nameEn: 'Karasuma Oike Station' },
-            { nameZh: '丸太町站', nameEn: 'Marutamachi Station' },
-          ]
-        : [
-            { nameZh: '心斋桥站', nameEn: 'Shinsaibashi Station' },
-            { nameZh: '本町站', nameEn: 'Honmachi Station' },
-            { nameZh: '淀屋桥站', nameEn: 'Yodoyabashi Station' },
-          ],
-      alightStop: {
-        nameZh: `${dest.name.zh} 最近地铁站`,
-        nameEn: `${dest.name.en} Metro Station`,
-        exitHint: '3号出口步行约 3 分钟 / Exit 3',
-      },
-      totalStops: inKyoto ? 3 : 4,
+    subway: verifiedOsaka?.subway ?? {
+      lineNameZh: inKyoto ? '京都市营地铁（无实时接口，参考估算）' : `${cityLabel}市内地铁（参考估算）`,
+      lineNameEn: inKyoto ? 'Kyoto Municipal Subway (Estimated)' : `${cityLabel} Metro (Estimated)`,
+      directionZh: `往 ${dest.name.zh} 方向（请通过官方地图核对具体换乘站与出口）`,
+      directionEn: `Towards ${dest.name.en} (Verify exact line on live map)`,
+      boardStop: { nameZh: `${origin.name.zh} 周边地铁站`, nameEn: `Metro near ${origin.name.en}` },
+      intermediateStops: [{ nameZh: '未接入实时公交 API，不编造中间站与车次号', nameEn: 'No live transit API connected' }],
+      alightStop: { nameZh: `${dest.name.zh} 周边地铁站`, nameEn: `Metro near ${dest.name.en}` },
+      totalStops: Math.max(2, Math.round(haversineKm(origin.coords, dest.coords) * 0.9)),
     },
-    train_hsr: {
-      lineNameZh: inKyoto ? 'JR 嵯峨野线' : 'JR 大阪环状线',
-      lineNameEn: inKyoto ? 'JR Sagano Line' : 'JR Osaka Loop Line',
-      trainNumber: inKyoto ? 'JR 普通 229M' : 'JR 外环线 1420',
-      directionZh: inKyoto ? '往 嵯峨岚山 / 园部 方向' : '往 大阪城公园 / 京桥 方向',
-      directionEn: inKyoto ? 'Towards Saga-Arashiyama' : 'Clockwise via Osakajokoen',
-      boardStop: {
-        nameZh: inKyoto ? '京都站' : 'JR 难波 / 天王寺站',
-        nameEn: inKyoto ? 'Kyoto Station' : 'JR Namba / Tennoji Station',
-        exitHint: '32号站台 / Platform 32',
-      },
-      intermediateStops: inKyoto
-        ? [
-            { nameZh: '梅小路京都西站', nameEn: 'Umekoji-Kyotonishi Station' },
-            { nameZh: '丹波口站', nameEn: 'Tambaguchi Station' },
-            { nameZh: '二条站', nameEn: 'Nijo Station' },
-          ]
-        : [
-            { nameZh: '鹤桥站', nameEn: 'Tsuruhashi Station' },
-            { nameZh: '森之宫站', nameEn: 'Morinomiya Station' },
-          ],
-      alightStop: {
-        nameZh: inKyoto ? '圆町 / 岚山站' : '大阪城公园站',
-        nameEn: inKyoto ? 'Emmachi / Arashiyama Station' : 'Osakajokoen Station',
-        exitHint: '南出口直梯 / South Elevator',
-      },
-      totalStops: inKyoto ? 4 : 3,
-    },
-    bus: {
-      lineNameZh: inKyoto ? '京都市营巴士 207 路' : '大阪 City Bus 62 路',
-      lineNameEn: inKyoto ? 'Kyoto City Bus No. 207' : 'Osaka City Bus Route 62',
-      trainNumber: inKyoto ? '市营 207 路（环线）' : '市营 62 路',
+    train_hsr: verifiedOsaka?.train_hsr ?? {
+      lineNameZh: inKyoto ? 'JR 京都市内线 / 私铁（参考估算）' : `${cityLabel}市域铁路（参考估算）`,
+      lineNameEn: inKyoto ? 'JR Kyoto Local / Private Rail (Estimated)' : `${cityLabel} Urban Rail (Estimated)`,
       directionZh: `往 ${dest.name.zh} 方向`,
       directionEn: `Towards ${dest.name.en}`,
-      boardStop: {
-        nameZh: `${origin.name.zh} 巴士站`,
-        nameEn: `${origin.name.en} Bus Stop`,
-        exitHint: '后门上车 / Board Rear Door',
-      },
-      intermediateStops: inKyoto
-        ? [
-            { nameZh: '四条高仓站', nameEn: 'Shijo Takakura' },
-            { nameZh: '四条河原町站', nameEn: 'Shijo Kawaramachi' },
-            { nameZh: '祇园站', nameEn: 'Gion' },
-            { nameZh: '东山安井站', nameEn: 'Higashiyama Yasui' },
-          ]
-        : [
-            { nameZh: '道顿堀桥站', nameEn: 'Dotonboribashi' },
-            { nameZh: '堺筋本町站', nameEn: 'Sakaisuji Honmachi' },
-            { nameZh: '天满桥站', nameEn: 'Temmabashi' },
-          ],
-      alightStop: {
-        nameZh: `${dest.name.zh} 前站`,
-        nameEn: `${dest.name.en}-mae Bus Stop`,
-        exitHint: '前门刷 IC 卡下车 / Tap Front Door',
-      },
-      totalStops: inKyoto ? 5 : 4,
+      boardStop: { nameZh: `${origin.name.zh} 附近铁路站`, nameEn: `Rail Station near ${origin.name.en}` },
+      intermediateStops: [{ nameZh: '具体班次与站台请以实时查询链接为准', nameEn: 'Check live timetable via link below' }],
+      alightStop: { nameZh: `${dest.name.zh} 附近铁路站`, nameEn: `Rail Station near ${dest.name.en}` },
+      totalStops: Math.max(2, Math.round(haversineKm(origin.coords, dest.coords) * 0.6)),
+    },
+    bus: {
+      lineNameZh: `${cityLabel}市内公交（参考估算）`,
+      lineNameEn: `${cityLabel} City Bus (Estimated)`,
+      directionZh: `往 ${dest.name.zh} 方向（具体路号请以实时地图为准）`,
+      directionEn: `Towards ${dest.name.en} (Verify bus route no. live)`,
+      boardStop: { nameZh: `${origin.name.zh} 附近公交站`, nameEn: `Bus stop near ${origin.name.en}` },
+      intermediateStops: [{ nameZh: '未接入实时公交班次 API，不虚构路号与到站倒计时', nameEn: 'No live bus schedule API' }],
+      alightStop: { nameZh: `${dest.name.zh} 附近公交站`, nameEn: `Bus stop near ${dest.name.en}` },
+      totalStops: Math.max(3, Math.round(haversineKm(origin.coords, dest.coords) * 1.4)),
     },
     light_rail: {
-      lineNameZh: inKyoto ? '岚电（京福电铁岚山本线）' : '阪堺电车（上町线）',
-      lineNameEn: inKyoto ? 'Randen Arashiyama Line' : 'Hankai Tramway Uemachi Line',
-      trainNumber: inKyoto ? '岚电 A1→A13' : '阪堺 HN01→HN10',
-      directionZh: inKyoto ? '往 岚山 方向' : '往 住吉大社 方向',
-      directionEn: inKyoto ? 'Bound for Arashiyama' : 'Bound for Sumiyoshi-Taisha',
-      boardStop: { nameZh: inKyoto ? '四条大宫站' : '天王寺站前', nameEn: inKyoto ? 'Shijo-Omiya' : 'Tennoji-Ekimae' },
-      intermediateStops: inKyoto
-        ? [
-            { nameZh: '西院站', nameEn: 'Sai' },
-            { nameZh: '太秦广隆寺站', nameEn: 'Uzumasa-Koryuji' },
-            { nameZh: '帷子之辻站', nameEn: 'Katabiranotsuji' },
-          ]
-        : [
-            { nameZh: '阿倍野站', nameEn: 'Abeno' },
-            { nameZh: '松虫站', nameEn: 'Matsumushi' },
-          ],
-      alightStop: { nameZh: inKyoto ? '岚山站' : '住吉鸟居前站', nameEn: inKyoto ? 'Arashiyama' : 'Sumiyoshi-Toriimae' },
-      totalStops: inKyoto ? 4 : 3,
+      lineNameZh: inKyoto ? '京都路面电车/私铁（参考估算）' : `${cityLabel}轻轨/有轨电车（参考估算）`,
+      lineNameEn: inKyoto ? 'Kyoto Tram / Private Rail (Ref)' : `${cityLabel} Light Rail (Ref)`,
+      directionZh: `往 ${dest.name.zh} 方向`,
+      directionEn: `Towards ${dest.name.en}`,
+      boardStop: { nameZh: `${origin.name.zh} 附近电车站`, nameEn: `Tram stop near ${origin.name.en}` },
+      intermediateStops: [{ nameZh: '以当地实际电车线路覆盖为准', nameEn: 'Subject to local tram coverage' }],
+      alightStop: { nameZh: `${dest.name.zh} 附近电车站`, nameEn: `Tram stop near ${dest.name.en}` },
+      totalStops: 3,
     },
     special: {
-      lineNameZh: inKyoto ? '京都观光双层巴士 SKY HOP' : '大阪水上巴士 Aqua-Liner',
-      lineNameEn: inKyoto ? 'Kyoto Sky Hop Open-Top Bus' : 'Osaka Aqua-Liner River Cruise',
-      trainNumber: inKyoto ? '观光红线 Red Loop' : '水巴 10:00 班次',
-      directionZh: '全景环线游览',
-      directionEn: 'Scenic Sightseeing Loop',
-      boardStop: { nameZh: inKyoto ? '京都站乌丸口' : '大阪城港码头', nameEn: inKyoto ? 'Kyoto Station Karasuma' : 'Osaka Castle Pier' },
-      intermediateStops: [{ nameZh: inKyoto ? '二条城前' : '八轩家滨码头', nameEn: inKyoto ? 'Nijo Castle' : 'Hachikenyahama Pier' }],
-      alightStop: { nameZh: inKyoto ? '五条坂（清水寺）' : '淀屋桥港码头', nameEn: inKyoto ? 'Gojozaka' : 'Yodoyabashi Pier' },
+      lineNameZh: inKyoto ? '观光巴士 / 特色接驳（参考估算）' : '水上巴士 / 观光接驳（参考估算）',
+      lineNameEn: 'Sightseeing Bus / River Cruise (Estimated)',
+      directionZh: '按景区码头/观光站点运行，需核对当日班次',
+      directionEn: 'Operates on fixed sightseeing piers/stops',
+      boardStop: { nameZh: `${origin.city}观光站点`, nameEn: `${origin.city} Sightseeing Stop` },
+      intermediateStops: [{ nameZh: '受季节与天气影响，请先查官网实时班次', nameEn: 'Verify live operation online' }],
+      alightStop: { nameZh: `${dest.name.zh} 附近观光站`, nameEn: `Sightseeing stop near ${dest.name.en}` },
       totalStops: 2,
     },
   };
@@ -463,9 +507,12 @@ export async function computeAllTransitOptions(
   withLargeLuggage: boolean,
   currency: CurrencyCode = 'JPY'
 ): Promise<TransitOption[]> {
-  const straightKm = Math.max(0.25, haversineKm(origin.coords, dest.coords));
+  const intercityCheck = evaluateIntercityEligibility(origin, dest);
+  const straightKm = Math.max(0.25, intercityCheck.straightKm);
   const roadKmEst = Number((straightKm * 1.28).toFixed(2));
-  const isIntercity = straightKm >= 18;
+  const isIntercity = intercityCheck.eligible;
+  const nowStr = new Date().toTimeString().slice(0, 5);
+  const googleTransitUrl = buildGoogleTransitUrl(origin.coords, dest.coords);
 
   // 并行请求 OSRM 真实路网与逐向指引（steps=true）
   const [driveOsrm, walkOsrm, bikeOsrm] = await Promise.all([
@@ -486,9 +533,9 @@ export async function computeAllTransitOptions(
     ? Math.round(580 + straightKm * 8)
     : Math.min(390, Math.max(190, Math.round(180 + straightKm * 22)));
   const busFareJpy = isIntercity ? Math.round(900 + straightKm * 12) : 230;
-  const hsrFareJpy = isIntercity ? 1450 : 580;
+  const hsrFareJpy = isIntercity ? 1450 : 240;
 
-  const lines = buildBilingualTransitDetails(origin, dest, isIntercity);
+  const lines = buildReferenceTransitDetails(origin, dest, isIntercity);
   const driveTurns = driveOsrm?.turnSteps?.length
     ? driveOsrm.turnSteps
     : buildFallbackTurnSteps(origin, dest, driveKm, '行驶');
@@ -499,27 +546,35 @@ export async function computeAllTransitOptions(
     ? bikeOsrm.turnSteps
     : buildFallbackTurnSteps(origin, dest, bikeKm, '骑行');
 
+  const transitFallbackReason =
+    '纯静态前端未接入付费实时公交/GTFS 接口，此处展示基于真实地理坐标的参考线路与估算耗时/票价，请点击下方官方链接核对实时发车班次。';
+
   const rawOptions: Omit<TransitOption, 'warnings'>[] = [
     {
       id: 'opt-subway',
       mode: 'subway',
-      modeLabel: `${lines.subway.lineNameZh} (${lines.subway.lineNameEn})`,
-      durationMin: Math.max(8, Math.round((straightKm / (isIntercity ? 38 : 26)) * 60) + 9),
+      modeLabel: `${lines.subway.lineNameZh}`,
+      durationMin: Math.max(8, Math.round((straightKm / (isIntercity ? 38 : 24)) * 60) + 10),
       distanceKm: Number((straightKm * 1.15).toFixed(2)),
       walkDistanceMeters: 520,
-      transfers: isIntercity ? 1 : straightKm > 5 ? 1 : 0,
+      transfers: isIntercity ? 1 : straightKm > 3.5 ? 1 : 0,
       estimatedCost: { amount: subwayFareJpy, currency },
       frequencyMin: 6,
-      nextDepartureText: '约 4 分钟后进站',
+      nextDepartureText: '常规间隔约 5-8 分（以实时站牌为准）',
       firstDeparture: '05:25',
       lastDeparture: '23:45',
       hasElevatorAccess: true,
       minTransferBufferMin: isIntercity ? 6 : 8,
       polyline: driveOsrm?.polyline ?? interpolateLine(origin.coords, dest.coords, 0.004),
       lineDetail: lines.subway,
+      credibility: 'estimated',
+      sourceLabel: '地理站台模型估算',
+      updatedAt: nowStr,
+      fallbackReason: transitFallbackReason,
+      officialQueryUrl: googleTransitUrl,
       turnSteps: [
         {
-          instruction: `步行约 280 米前往 ${lines.subway.boardStop.nameZh} (${lines.subway.boardStop.nameEn})`,
+          instruction: `步行前往 ${lines.subway.boardStop.nameZh} (${lines.subway.boardStop.nameEn})`,
           streetName: lines.subway.boardStop.nameZh,
           distanceMeters: 280,
           durationSec: 210,
@@ -527,15 +582,15 @@ export async function computeAllTransitOptions(
           location: [origin.coords.lat, origin.coords.lng],
         },
         {
-          instruction: `乘坐 ${lines.subway.lineNameZh} (${lines.subway.lineNameEn})，${lines.subway.directionZh}，共 ${lines.subway.totalStops} 站`,
-          streetName: `${lines.subway.lineNameZh} ${lines.subway.trainNumber ?? ''}`,
+          instruction: `参考线路：${lines.subway.lineNameZh}，${lines.subway.directionZh}`,
+          streetName: lines.subway.lineNameZh,
           distanceMeters: Math.round(straightKm * 1000),
-          durationSec: Math.round((straightKm / 30) * 3600),
+          durationSec: Math.round((straightKm / 28) * 3600),
           maneuverType: 'continue',
           location: [(origin.coords.lat + dest.coords.lat) / 2, (origin.coords.lng + dest.coords.lng) / 2],
         },
         {
-          instruction: `在 ${lines.subway.alightStop.nameZh} (${lines.subway.alightStop.nameEn}) 下车，从 ${lines.subway.alightStop.exitHint ?? '主出口'} 出站抵达 ${dest.name.zh}`,
+          instruction: `在 ${lines.subway.alightStop.nameZh} 下车，步行前往 ${dest.name.zh}`,
           streetName: lines.subway.alightStop.nameZh,
           distanceMeters: 240,
           durationSec: 180,
@@ -544,33 +599,38 @@ export async function computeAllTransitOptions(
         },
       ],
       steps: [
-        `步行 280m 至 ${lines.subway.boardStop.nameZh} (${lines.subway.boardStop.nameEn})`,
-        `搭乘 ${lines.subway.lineNameZh} / ${lines.subway.lineNameEn}（${lines.subway.trainNumber}），共 ${lines.subway.totalStops} 站`,
-        `${lines.subway.alightStop.nameZh} (${lines.subway.alightStop.nameEn}) 下车，${lines.subway.alightStop.exitHint ?? ''}`,
+        `前往 ${lines.subway.boardStop.nameZh} (${lines.subway.boardStop.nameEn})`,
+        `参考搭乘 ${lines.subway.lineNameZh}（${lines.subway.directionZh}）`,
+        `${lines.subway.alightStop.nameZh} 下车，${lines.subway.alightStop.exitHint ?? '按站内指示步行抵达'}`,
       ],
     },
     {
       id: 'opt-train-hsr',
       mode: 'train_hsr',
-      modeLabel: `${lines.train_hsr.lineNameZh} (${lines.train_hsr.lineNameEn})`,
+      modeLabel: `${lines.train_hsr.lineNameZh}`,
       durationMin: isIntercity
         ? Math.max(18, Math.round((straightKm / 65) * 60) + 8)
-        : Math.max(9, Math.round((straightKm / 34) * 60) + 7),
+        : Math.max(9, Math.round((straightKm / 32) * 60) + 8),
       distanceKm: Number((straightKm * 1.12).toFixed(2)),
       walkDistanceMeters: 680,
       transfers: isIntercity ? 1 : 0,
       estimatedCost: { amount: isIntercity ? 580 : hsrFareJpy, currency },
       frequencyMin: 12,
-      nextDepartureText: '约 8 分钟后发车',
+      nextDepartureText: '具体班次请查官方实时时刻表',
       firstDeparture: '05:30',
       lastDeparture: '23:50',
       hasElevatorAccess: true,
-      minTransferBufferMin: 4,
+      minTransferBufferMin: 6,
       polyline: interpolateLine(origin.coords, dest.coords, -0.006),
       lineDetail: lines.train_hsr,
+      credibility: 'estimated',
+      sourceLabel: '铁路距离估算',
+      updatedAt: nowStr,
+      fallbackReason: transitFallbackReason,
+      officialQueryUrl: googleTransitUrl,
       turnSteps: [
         {
-          instruction: `前往 ${lines.train_hsr.boardStop.nameZh} (${lines.train_hsr.boardStop.nameEn})，${lines.train_hsr.boardStop.exitHint ?? ''}`,
+          instruction: `前往 ${lines.train_hsr.boardStop.nameZh}`,
           streetName: lines.train_hsr.boardStop.nameZh,
           distanceMeters: 350,
           durationSec: 260,
@@ -578,15 +638,15 @@ export async function computeAllTransitOptions(
           location: [origin.coords.lat, origin.coords.lng],
         },
         {
-          instruction: `搭乘 ${lines.train_hsr.lineNameZh}（${lines.train_hsr.trainNumber}），${lines.train_hsr.directionZh}，共 ${lines.train_hsr.totalStops} 站`,
+          instruction: `参考搭乘 ${lines.train_hsr.lineNameZh}，${lines.train_hsr.directionZh}`,
           streetName: lines.train_hsr.lineNameZh,
           distanceMeters: Math.round(straightKm * 1000),
-          durationSec: Math.round((straightKm / 55) * 3600),
+          durationSec: Math.round((straightKm / 50) * 3600),
           maneuverType: 'continue',
           location: [(origin.coords.lat + dest.coords.lat) / 2, (origin.coords.lng + dest.coords.lng) / 2],
         },
         {
-          instruction: `在 ${lines.train_hsr.alightStop.nameZh} (${lines.train_hsr.alightStop.nameEn}) 下车，前往 ${dest.name.zh}`,
+          instruction: `在 ${lines.train_hsr.alightStop.nameZh} 下车，前往 ${dest.name.zh}`,
           streetName: lines.train_hsr.alightStop.nameZh,
           distanceMeters: 330,
           durationSec: 240,
@@ -595,103 +655,123 @@ export async function computeAllTransitOptions(
         },
       ],
       steps: [
-        `前往 ${lines.train_hsr.boardStop.nameZh} (${lines.train_hsr.boardStop.nameEn})`,
-        `搭乘 ${lines.train_hsr.lineNameZh}（${lines.train_hsr.trainNumber}），共 ${lines.train_hsr.totalStops} 站`,
-        `${lines.train_hsr.alightStop.nameZh} (${lines.train_hsr.alightStop.nameEn}) 出站步行至 ${dest.name.zh}`,
+        `前往 ${lines.train_hsr.boardStop.nameZh}`,
+        `参考搭乘 ${lines.train_hsr.lineNameZh}`,
+        `${lines.train_hsr.alightStop.nameZh} 出站步行至 ${dest.name.zh}`,
       ],
     },
     {
       id: 'opt-bus',
       mode: 'bus',
-      modeLabel: `${lines.bus.lineNameZh} (${lines.bus.lineNameEn})`,
+      modeLabel: `${lines.bus.lineNameZh}`,
       durationMin: Math.max(12, Math.round(driveMin * 1.35) + 6),
       distanceKm: driveKm,
       walkDistanceMeters: 260,
       transfers: 0,
       estimatedCost: { amount: busFareJpy, currency },
-      frequencyMin: 10,
-      nextDepartureText: '约 7 分钟后到站',
+      frequencyMin: 12,
+      nextDepartureText: '请查官方公交实时到站',
       firstDeparture: '06:00',
       lastDeparture: '22:30',
       hasElevatorAccess: false,
       polyline: driveOsrm?.polyline ?? interpolateLine(origin.coords, dest.coords, 0.002),
       lineDetail: lines.bus,
+      credibility: 'estimated',
+      sourceLabel: '地面道路估算',
+      updatedAt: nowStr,
+      fallbackReason: transitFallbackReason,
+      officialQueryUrl: googleTransitUrl,
       turnSteps: driveTurns,
       steps: [
-        `步行至 ${lines.bus.boardStop.nameZh} (${lines.bus.boardStop.nameEn})`,
-        `乘坐 ${lines.bus.lineNameZh}（${lines.bus.trainNumber}），共 ${lines.bus.totalStops} 站，后门上车前门刷卡`,
-        `在 ${lines.bus.alightStop.nameZh} (${lines.bus.alightStop.nameEn}) 下车直达门口`,
+        `步行至 ${lines.bus.boardStop.nameZh}`,
+        `参考乘坐市内公交（具体路号请以实时地图查询结果为准）`,
+        `在 ${lines.bus.alightStop.nameZh} 下车步行抵达`,
       ],
     },
     {
       id: 'opt-light-rail',
       mode: 'light_rail',
-      modeLabel: `${lines.light_rail.lineNameZh} (${lines.light_rail.lineNameEn})`,
+      modeLabel: `${lines.light_rail.lineNameZh}`,
       durationMin: Math.max(14, Math.round((straightKm / 18) * 60) + 10),
       distanceKm: Number((straightKm * 1.2).toFixed(2)),
       walkDistanceMeters: 420,
       transfers: 1,
       estimatedCost: { amount: 250, currency },
       frequencyMin: 12,
-      nextDepartureText: '约 9 分钟后发车',
+      nextDepartureText: '以当地电车运行时刻为准',
       firstDeparture: '06:10',
       lastDeparture: '23:10',
       hasElevatorAccess: false,
       minTransferBufferMin: 7,
       polyline: interpolateLine(origin.coords, dest.coords, 0.008),
       lineDetail: lines.light_rail,
+      credibility: 'estimated',
+      sourceLabel: '轻轨参考估算',
+      updatedAt: nowStr,
+      fallbackReason: transitFallbackReason,
+      officialQueryUrl: googleTransitUrl,
       turnSteps: walkTurns,
       steps: [
-        `步行至 ${lines.light_rail.boardStop.nameZh} (${lines.light_rail.boardStop.nameEn})`,
-        `乘坐 ${lines.light_rail.lineNameZh}（${lines.light_rail.trainNumber}），共 ${lines.light_rail.totalStops} 站`,
-        `${lines.light_rail.alightStop.nameZh} (${lines.light_rail.alightStop.nameEn}) 下车步行抵达 ${dest.name.zh}`,
+        `前往 ${lines.light_rail.boardStop.nameZh}`,
+        `参考乘坐 ${lines.light_rail.lineNameZh}`,
+        `${lines.light_rail.alightStop.nameZh} 下车步行抵达 ${dest.name.zh}`,
       ],
     },
     {
       id: 'opt-special',
       mode: 'special',
-      modeLabel: `${lines.special.lineNameZh} (${lines.special.lineNameEn})`,
+      modeLabel: `${lines.special.lineNameZh}`,
       durationMin: Math.max(18, Math.round((straightKm / 24) * 60) + 12),
       distanceKm: Number((straightKm * 1.25).toFixed(2)),
       walkDistanceMeters: 480,
       transfers: 0,
       estimatedCost: { amount: isIntercity ? 1450 : 1200, currency },
       frequencyMin: 30,
-      nextDepartureText: '每 30 分钟一班',
+      nextDepartureText: '观光班次请查当日官网',
       firstDeparture: '09:00',
       lastDeparture: '19:30',
       hasElevatorAccess: true,
       polyline: interpolateLine(origin.coords, dest.coords, -0.01),
       lineDetail: lines.special,
+      credibility: 'estimated',
+      sourceLabel: '特色交通参考估算',
+      updatedAt: nowStr,
+      fallbackReason: transitFallbackReason,
+      officialQueryUrl: googleTransitUrl,
       turnSteps: driveTurns,
       steps: [
-        `前往 ${lines.special.boardStop.nameZh} (${lines.special.boardStop.nameEn})`,
-        `搭乘 ${lines.special.lineNameZh}（${lines.special.trainNumber}），全景视窗观光`,
-        `抵达 ${lines.special.alightStop.nameZh} (${lines.special.alightStop.nameEn}) 前往 ${dest.name.zh}`,
+        `前往 ${lines.special.boardStop.nameZh}`,
+        `参考搭乘 ${lines.special.lineNameZh}`,
+        `抵达 ${lines.special.alightStop.nameZh} 前往 ${dest.name.zh}`,
       ],
     },
     {
       id: 'opt-taxi',
       mode: 'taxi_drive',
-      modeLabel: '打车 / 自驾（OSRM 真实路网）',
+      modeLabel: driveOsrm ? '打车 / 自驾（OSRM 实时路网）' : '打车 / 自驾（离线距离估算）',
       durationMin: driveMin,
       distanceKm: driveKm,
       walkDistanceMeters: 30,
       transfers: 0,
       estimatedCost: { amount: taxiFareJpy, currency },
       frequencyMin: 3,
-      nextDepartureText: '约 3 分钟接驾',
+      nextDepartureText: '打车费用为起步价+里程估算',
       firstDeparture: '00:00',
       lastDeparture: '23:59',
       hasElevatorAccess: true,
       polyline: driveOsrm?.polyline ?? interpolateLine(origin.coords, dest.coords, 0),
+      credibility: driveOsrm ? 'live' : 'estimated',
+      sourceLabel: driveOsrm ? 'OSRM 实时路网' : '直线距离估算',
+      updatedAt: nowStr,
+      fallbackReason: driveOsrm ? undefined : 'OSRM 公共路由接口暂未响应，已回退至直线距离估算，请使用外部地图核对实时路况。',
+      officialQueryUrl: googleTransitUrl.replace('travelmode=transit', 'travelmode=driving'),
       turnSteps: driveTurns,
       steps: driveTurns.map((t) => t.instruction),
     },
     {
       id: 'opt-bike',
       mode: 'bike',
-      modeLabel: '骑行 / 共享电单车（OSRM 骑行路网）',
+      modeLabel: bikeOsrm ? '骑行 / 共享电单车（OSRM 实时路网）' : '骑行 / 共享电单车（距离估算）',
       durationMin: bikeMin,
       distanceKm: bikeKm,
       walkDistanceMeters: 50,
@@ -701,13 +781,18 @@ export async function computeAllTransitOptions(
       lastDeparture: '23:59',
       hasElevatorAccess: false,
       polyline: bikeOsrm?.polyline ?? walkOsrm?.polyline ?? driveOsrm?.polyline ?? interpolateLine(origin.coords, dest.coords, 0),
+      credibility: bikeOsrm ? 'live' : 'estimated',
+      sourceLabel: bikeOsrm ? 'OSRM 骑行路网' : '距离估算',
+      updatedAt: nowStr,
+      fallbackReason: bikeOsrm ? undefined : '骑行实时路网暂不可用或超过 25km，已按常规均速估算。',
+      officialQueryUrl: googleTransitUrl.replace('travelmode=transit', 'travelmode=bicycling'),
       turnSteps: bikeTurns,
       steps: bikeTurns.map((t) => t.instruction),
     },
     {
       id: 'opt-walk',
       mode: 'walk',
-      modeLabel: '全程步行（OSRM 步行路网）',
+      modeLabel: walkOsrm ? '全程步行（OSRM 实时步行路网）' : '全程步行（距离估算）',
       durationMin: walkMin,
       distanceKm: walkKm,
       walkDistanceMeters: Math.round(walkKm * 1000),
@@ -717,6 +802,11 @@ export async function computeAllTransitOptions(
       lastDeparture: '23:59',
       hasElevatorAccess: true,
       polyline: walkOsrm?.polyline ?? interpolateLine(origin.coords, dest.coords, 0),
+      credibility: walkOsrm ? 'live' : 'estimated',
+      sourceLabel: walkOsrm ? 'OSRM 步行路网' : '距离估算',
+      updatedAt: nowStr,
+      fallbackReason: walkOsrm ? undefined : '步行实时路网暂不可用或超过 15km，已按 4.5 km/h 步行速度估算。',
+      officialQueryUrl: googleTransitUrl.replace('travelmode=transit', 'travelmode=walking'),
       turnSteps: walkTurns,
       steps: walkTurns.map((t) => t.instruction),
     },

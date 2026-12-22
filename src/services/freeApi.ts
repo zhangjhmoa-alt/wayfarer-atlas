@@ -1,4 +1,5 @@
 import type { CurrencyCode } from '../types';
+import { getExchangeRateSnapshot } from './exchangeRateService';
 
 export interface GeocodeResult {
   placeId: string;
@@ -35,39 +36,9 @@ export async function searchGlobalPlace(query: string): Promise<GeocodeResult[]>
   }));
 }
 
-const FALLBACK_RATES_TO_CNY: Record<CurrencyCode, number> = {
-  CNY: 1,
-  JPY: 0.048,
-  USD: 7.24,
-  EUR: 7.85,
-  GBP: 9.18,
-  KRW: 0.0052,
-  THB: 0.21,
-  HKD: 0.93,
-  SGD: 5.42,
-};
-
-let cachedRates: Record<CurrencyCode, number> | null = null;
-
 export async function getExchangeRatesToCNY(): Promise<Record<CurrencyCode, number>> {
-  if (cachedRates) return cachedRates;
-  try {
-    const res = await fetch('https://api.frankfurter.app/latest?from=CNY');
-    if (!res.ok) return FALLBACK_RATES_TO_CNY;
-    const json = (await res.json()) as { rates?: Record<string, number> };
-    if (!json.rates) return FALLBACK_RATES_TO_CNY;
-
-    const merged = { ...FALLBACK_RATES_TO_CNY };
-    (Object.keys(FALLBACK_RATES_TO_CNY) as CurrencyCode[]).forEach((code) => {
-      if (code !== 'CNY' && json.rates?.[code]) {
-        merged[code] = Number((1 / json.rates[code]).toFixed(5));
-      }
-    });
-    cachedRates = merged;
-    return merged;
-  } catch {
-    return FALLBACK_RATES_TO_CNY;
-  }
+  const snap = await getExchangeRateSnapshot();
+  return snap.ratesToCny;
 }
 
 export function formatMoney(amount: number, currency: CurrencyCode): string {

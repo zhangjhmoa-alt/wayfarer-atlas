@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Sparkles, Plus, Trash2, X, Loader2, CheckCircle2 } from 'lucide-react';
 import type { AIPlanPreferences, POI } from '../../types';
 import { db } from '../../db/schema';
-import { generateSmartTripPlan } from '../../services/plannerEngine';
+import { generateSmartTripPlan, getDefaultFutureDate } from '../../services/plannerEngine';
 import { useAppStore } from '../../stores/useAppStore';
 
 interface AIPlannerModalProps {
@@ -27,7 +27,7 @@ export const AIPlannerModal: React.FC<AIPlannerModalProps> = ({ existingPois, on
     { name: '京都', days: 2 },
     { name: '大阪', days: 1 },
   ]);
-  const [startDate, setStartDate] = useState('2026-05-01');
+  const [startDate, setStartDate] = useState(() => getDefaultFutureDate(14));
   const [travelers, setTravelers] = useState(2);
   const [budgetStyle, setBudgetStyle] =
     useState<AIPlanPreferences['budgetStyle']>('value_with_must_haves');

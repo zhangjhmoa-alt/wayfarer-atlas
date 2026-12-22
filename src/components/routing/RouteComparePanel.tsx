@@ -19,7 +19,9 @@ import {
 } from 'lucide-react';
 import type { POI, TransitOption, TransportMode, Trip } from '../../types';
 import { MY_LOCATION_POI_ID, useAppStore } from '../../stores/useAppStore';
-import { computeAllTransitOptions } from '../../services/routeValidator';
+import { computeAllTransitOptions, evaluateIntercityEligibility } from '../../services/routeValidator';
+import { CredibilityBadge } from '../common/CredibilityBadge';
+import { getDefaultFutureDate } from '../../services/plannerEngine';
 import {
   buildIntercityLinks,
   buildNavigationLinks,
@@ -163,10 +165,21 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
     setRouteDestPoiId(o);
   };
 
+  const intercityCheck = evaluateIntercityEligibility(origin, dest);
+  const effectiveSubTab = !intercityCheck.eligible && subTab === 'intercity' ? 'all8' : subTab;
   const navLinks = buildNavigationLinks(origin.coords, dest.coords, origin.name.zh, dest.name.zh);
   const rideLinks = buildRideHailingLinks(origin.coords, dest.coords, dest.name);
-  const intercityLinks = buildIntercityLinks(origin.city || 'Osaka', dest.city || 'Kyoto', trip?.startDate ?? '2026-04-11');
+  const fallbackDate = trip?.startDate ?? getDefaultFutureDate(14);
+  const intercityLinks = buildIntercityLinks(origin.city || 'Osaka', dest.city || 'Kyoto', fallbackDate);
   const taxiOption = options.find((o) => o.mode === 'taxi_drive');
+  const matchingIntercityOptions = (trip?.intercityOptions ?? []).filter((ic) => {
+    const oc = (origin.city || '').toLowerCase();
+    const dc = (dest.city || '').toLowerCase();
+    return (
+      (ic.fromCity.toLowerCase().includes(oc) || oc.includes(ic.fromCity.toLowerCase())) &&
+      (ic.toCity.toLowerCase().includes(dc) || dc.includes(ic.toCity.toLowerCase()))
+    );
+  });
 
   return (
     <div className="space-y-4 pb-6">
@@ -250,12 +263,18 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
         </div>
       </div>
 
-      {/* 子标签切换 */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-2xl">
+      {/* 同城 / 跨城边界提示 */}
+      <div className="px-3 py-1.5 rounded-xl bg-slate-100/80 text-[11px] text-slate-600 flex items-center justify-between gap-2">
+        <span className="truncate">{intercityCheck.reason}</span>
+        <span className="font-mono font-bold text-slate-800 shrink-0">{intercityCheck.straightKm} km</span>
+      </div>
+
+      {/* 子标签切换（同城或 < 35km 严禁展示无关城际比价） */}
+      <div className={`grid gap-1.5 p-1 bg-slate-100 rounded-2xl ${intercityCheck.eligible ? 'grid-cols-3' : 'grid-cols-2'}`}>
         <button
           onClick={() => setSubTab('all8')}
           className={`py-2 rounded-xl text-xs font-bold transition ${
-            subTab === 'all8' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'
+            effectiveSubTab === 'all8' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'
           }`}
         >
           8 方式对比
@@ -263,23 +282,25 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
         <button
           onClick={() => setSubTab('taxi')}
           className={`py-2 rounded-xl text-xs font-bold transition ${
-            subTab === 'taxi' ? 'bg-white text-orange-600 shadow-sm' : 'text-slate-600'
+            effectiveSubTab === 'taxi' ? 'bg-white text-orange-600 shadow-sm' : 'text-slate-600'
           }`}
         >
           打车/外部导航
         </button>
-        <button
-          onClick={() => setSubTab('intercity')}
-          className={`py-2 rounded-xl text-xs font-bold transition ${
-            subTab === 'intercity' ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-600'
-          }`}
-        >
-          城际购票比价
-        </button>
+        {intercityCheck.eligible && (
+          <button
+            onClick={() => setSubTab('intercity')}
+            className={`py-2 rounded-xl text-xs font-bold transition ${
+              effectiveSubTab === 'intercity' ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            城际购票比价
+          </button>
+        )}
       </div>
 
       {/* 1. 全部 8 种方式同屏对比 */}
-      {subTab === 'all8' && (
+      {effectiveSubTab === 'all8' && (
         <div className="space-y-2.5">
           {loading && (
             <div className="py-6 flex items-center justify-center gap-2 text-xs text-indigo-600">
@@ -309,7 +330,10 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
                     <div className="flex items-start gap-2 min-w-0">
                       <span className="text-lg mt-0.5">{meta.emoji}</span>
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 leading-snug">{opt.modeLabel}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-bold text-slate-900 leading-snug">{opt.modeLabel}</span>
+                          <CredibilityBadge level={opt.credibility} source={opt.sourceLabel} updatedAt={opt.updatedAt} compact />
+                        </div>
                         {opt.lineDetail?.trainNumber && (
                           <div className="text-[11px] font-semibold text-indigo-700 mt-0.5">
                             {opt.lineDetail.trainNumber} · {opt.lineDetail.directionZh} ({opt.lineDetail.directionEn})
@@ -371,6 +395,30 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
 
                   {isSelected && (
                     <div className="pt-2 border-t border-indigo-200/70 space-y-2.5">
+                      {opt.fallbackReason && (
+                        <div className="p-2 rounded-xl bg-amber-50/90 border border-amber-200/80 text-[11px] text-amber-900 space-y-1">
+                          <div>{opt.fallbackReason}</div>
+                          {opt.officialQueryUrl && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openExternalPreview({
+                                  title: '官方实时公交/路线查询',
+                                  url: opt.officialQueryUrl!,
+                                  platformId: 'google_maps',
+                                  badge: '实时核验',
+                                  poiId: dest.id,
+                                  contextHint: `${origin.name.zh} → ${dest.name.zh}`,
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 font-bold text-indigo-700 hover:underline"
+                            >
+                              前往 Google Maps 查实时班次与站台 <ExternalLink className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {/* 开始专注导航按钮 */}
                       <div className="flex items-center gap-2">
                         <button
@@ -383,7 +431,7 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
                           <Play className="w-3.5 h-3.5 fill-current" />
                           开始导航（逐向指引 + 语音播报）
                         </button>
-                        {(opt.mode === 'train_hsr' || opt.mode === 'special') && (
+                        {intercityCheck.eligible && (opt.mode === 'train_hsr' || opt.mode === 'special') && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -488,7 +536,7 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
       )}
 
       {/* 2. 打车聚合面板 + 外部导航接力（统一走站内外部平台抽屉） */}
-      {subTab === 'taxi' && (
+      {effectiveSubTab === 'taxi' && (
         <div className="space-y-3">
           {taxiOption && (
             <div className="p-3.5 rounded-2xl bg-orange-50 border border-orange-200 space-y-1">
@@ -564,9 +612,9 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
       )}
 
       {/* 3. 城际火车/大巴/机票比价中心 */}
-      {subTab === 'intercity' && (
+      {effectiveSubTab === 'intercity' && intercityCheck.eligible && (
         <div className="space-y-3">
-          {trip?.intercityOptions.map((ic) => (
+          {matchingIntercityOptions.map((ic) => (
             <div key={ic.id} className="p-3.5 rounded-2xl bg-sky-50/70 border border-sky-200 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
@@ -608,7 +656,7 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
                       platformId: l.id,
                       badge: l.badge,
                       poiId: dest.id,
-                      contextHint: `${origin.city} → ${dest.city} (${trip?.startDate ?? '2026-04-11'})`,
+                      contextHint: `${origin.city} → ${dest.city} (${fallbackDate})`,
                     })
                   }
                   className="p-2.5 rounded-2xl bg-white border border-slate-200 hover:border-sky-400 flex items-center justify-between text-left transition"

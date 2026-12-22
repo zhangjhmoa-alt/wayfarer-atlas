@@ -75,7 +75,7 @@ export const SEED_POIS: POI[] = [
     name: { zh: '大阪城天守阁', en: 'Osaka Castle', local: '大阪城天守閣' },
     coords: { lat: 34.6873, lng: 135.5262 },
     address: '1-1 Osakajo, Chuo Ward, Osaka',
-    images: ['https://images.unsplash.com/photo-1590559899731-a382839e5549?w=800&q=80'],
+    images: ['https://upload.wikimedia.org/wikipedia/commons/thumb/c/ca/Osaka_Castle_03bs3200.jpg/960px-Osaka_Castle_03bs3200.jpg'],
     tags: ['地标建筑', '历史名城', '赏樱胜地'],
     isBookmarked: true,
     openingHoursText: '09:00 - 17:00（16:30 停止入馆）',
@@ -87,11 +87,18 @@ export const SEED_POIS: POI[] = [
     ],
     highlights: ['西之丸庭园拍摄天守阁倒影最佳机位', '登顶 8 层展望台俯瞰大阪全景'],
     pitfallWarnings: ['天守阁内部为现代博物馆，不登顶只在公园外拍也极出片'],
+    dataProvenance: {
+      credibility: 'demo',
+      sourceLabel: '大阪城天守阁官网核验',
+      updatedAt: '2026-04',
+    },
     attractionInfo: {
-      ticketPrice: { amount: 600, currency: 'JPY' },
+      ticketPrice: { amount: 1200, currency: 'JPY' },
       bookingDifficulty: 'walk_in',
       suggestedDurationMin: 110,
       officialUrl: 'https://www.osakacastle.net/',
+      ticketNote: '官方标准成人票 ¥1,200（2025年4月起调价；中学生以下免费，大阪周游卡可享对应权益；出行前请以官网为准）',
+      verifiedAt: '2026-04',
     },
   },
   {
@@ -397,11 +404,15 @@ export const SEED_POIS: POI[] = [
   },
 ];
 
+const DEMO_START_DATE = getDefaultFutureDate(14);
+const DEMO_FX = getCachedExchangeRateSnapshot();
+const DEMO_JPY_TO_CNY = DEMO_FX.ratesToCny.JPY;
+
 export const SEED_TRIP: Trip = {
   id: SEED_TRIP_ID,
   title: '日本关西 5 日高性价比经典线（大阪 + 京都）',
-  startDate: '2026-04-10',
-  endDate: '2026-04-14',
+  startDate: DEMO_START_DATE,
+  endDate: addDaysIso(DEMO_START_DATE, 4),
   travelers: 2,
   baseCurrency: 'CNY',
   localCurrency: 'JPY',
@@ -433,7 +444,7 @@ export const SEED_TRIP: Trip = {
   days: [
     {
       dayIndex: 0,
-      date: '2026-04-10',
+      date: DEMO_START_DATE,
       city: '大阪',
       themeTitle: '抵达关西 · 心斋桥夜游与必比登初体验',
       items: [
@@ -445,7 +456,7 @@ export const SEED_TRIP: Trip = {
     },
     {
       dayIndex: 1,
-      date: '2026-04-11',
+      date: addDaysIso(DEMO_START_DATE, 1),
       city: '大阪 → 京都',
       themeTitle: '大阪城天守阁 · 傍晚移动至京都',
       items: [
@@ -456,7 +467,7 @@ export const SEED_TRIP: Trip = {
     },
     {
       dayIndex: 2,
-      date: '2026-04-12',
+      date: addDaysIso(DEMO_START_DATE, 2),
       city: '京都',
       themeTitle: '千本鸟居空镜 · 清水寺东山古街',
       items: [
@@ -467,7 +478,7 @@ export const SEED_TRIP: Trip = {
     },
     {
       dayIndex: 3,
-      date: '2026-04-13',
+      date: addDaysIso(DEMO_START_DATE, 3),
       city: '京都',
       themeTitle: '岚山竹林慢游 · 寺町通购物回血',
       items: [
@@ -477,7 +488,7 @@ export const SEED_TRIP: Trip = {
     },
     {
       dayIndex: 4,
-      date: '2026-04-14',
+      date: addDaysIso(DEMO_START_DATE, 4),
       city: '京都 → 关西机场',
       themeTitle: 'HARUKA 专列返程',
       items: [
@@ -545,10 +556,10 @@ export const SEED_FOOTPRINTS: FootprintRecord[] = [
 ];
 
 export const SEED_EXPENSES: ExpenseEntry[] = [
-  { id: 'exp-1', tripId: SEED_TRIP_ID, footprintId: 'fp-1', date: '2026-04-10', title: '南海电铁 Rapi:t 双人票', category: 'transit', amount: { amount: 2900, currency: 'JPY' }, cnyEquivalent: 139, splitCount: 2 },
-  { id: 'exp-2', tripId: SEED_TRIP_ID, footprintId: 'fp-2', date: '2026-04-10', title: '美津の大阪烧晚餐', category: 'food', amount: { amount: 4650, currency: 'JPY' }, cnyEquivalent: 223, splitCount: 2 },
-  { id: 'exp-3', tripId: SEED_TRIP_ID, date: '2026-04-10', title: '大阪十字酒店 1 晚', category: 'hotel', amount: { amount: 22900, currency: 'JPY' }, cnyEquivalent: 1099, splitCount: 2 },
-  { id: 'exp-4', tripId: SEED_TRIP_ID, date: '2026-04-11', title: '京都四条三井花园 3 晚', category: 'hotel', amount: { amount: 50700, currency: 'JPY' }, cnyEquivalent: 2434, splitCount: 2 },
+  { id: 'exp-1', tripId: SEED_TRIP_ID, footprintId: 'fp-1', date: DEMO_START_DATE, title: '南海电铁 Rapi:t 双人票', category: 'transit', amount: { amount: 2900, currency: 'JPY' }, cnyEquivalent: 139, splitCount: 2 },
+  { id: 'exp-2', tripId: SEED_TRIP_ID, footprintId: 'fp-2', date: DEMO_START_DATE, title: '美津の大阪烧晚餐', category: 'food', amount: { amount: 4650, currency: 'JPY' }, cnyEquivalent: 223, splitCount: 2 },
+  { id: 'exp-3', tripId: SEED_TRIP_ID, date: DEMO_START_DATE, title: '大阪十字酒店 1 晚', category: 'hotel', amount: { amount: 22900, currency: 'JPY' }, cnyEquivalent: 1099, splitCount: 2 },
+  { id: 'exp-4', tripId: SEED_TRIP_ID, date: addDaysIso(DEMO_START_DATE, 1), title: '京都四条三井花园 3 晚', category: 'hotel', amount: { amount: 50700, currency: 'JPY' }, cnyEquivalent: 2434, splitCount: 2 },
 ];
 
 export const SEED_TICKETS: OfflineTicket[] = [
@@ -560,7 +571,7 @@ export const SEED_TICKETS: OfflineTicket[] = [
     subtitle: 'NH974 · 09:45 - 13:05 · T2 航站楼',
     bookingRef: 'NH-8K4P9M',
     qrPayload: 'BOARDING:NH974/PVG-KIX/2026-04-10/SEAT14A',
-    validDate: '2026-04-10',
+    validDate: DEMO_START_DATE,
   },
   {
     id: 'tkt-2',
@@ -580,7 +591,7 @@ export const SEED_TICKETS: OfflineTicket[] = [
     subtitle: '4月11日 - 4月14日（3晚 · 双床房）',
     bookingRef: 'AGD-99481203',
     qrPayload: 'HOTEL:MITSUI-KYOTO-SHIJO:AGD-99481203',
-    validDate: '2026-04-11',
+    validDate: addDaysIso(DEMO_START_DATE, 1),
   },
 ];
 

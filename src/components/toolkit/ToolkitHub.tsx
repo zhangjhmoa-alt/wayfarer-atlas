@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { db } from '../../db/schema';
 import { useAppStore } from '../../stores/useAppStore';
+import { CredibilityBadge } from '../common/CredibilityBadge';
 import {
   MAINLAND_VISA_POLICIES,
   matchPolicyForTrip,
@@ -136,6 +137,8 @@ export const ToolkitHub: React.FC<ToolkitHubProps> = ({
   const [tTitle, setTTitle] = useState('');
   const [tSubtitle, setTSubtitle] = useState('');
   const [tRef, setTRef] = useState('');
+  const [tValidDate, setTValidDate] = useState('');
+  const [tDateInferred, setTDateInferred] = useState(false);
   const [tFile, setTFile] = useState<File | null>(null);
   const [fullscreenTicket, setFullscreenTicket] = useState<OfflineTicket | null>(null);
   const [fullscreenImgUrl, setFullscreenImgUrl] = useState<string | null>(null);
@@ -192,20 +195,25 @@ export const ToolkitHub: React.FC<ToolkitHubProps> = ({
   const handleSaveTicket = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!tTitle.trim()) return;
+    const cleanRef = tRef.trim();
+    const cleanDate = tValidDate.trim();
     await db.tickets.put({
       id: `tkt-${Date.now()}`,
       tripId: trip.id,
       type: tType,
       title: tTitle.trim(),
-      subtitle: tSubtitle.trim() || '离线电子凭证',
-      bookingRef: tRef.trim() || 'OFFLINE-PASS',
-      qrPayload: `${tType.toUpperCase()}:${tRef || tTitle}`,
+      subtitle: tSubtitle.trim(),
+      bookingRef: cleanRef,
+      qrPayload: cleanRef ? `${tType.toUpperCase()}:${cleanRef}` : undefined,
       imageBlob: tFile || undefined,
-      validDate: trip.startDate,
+      validDate: cleanDate,
+      dateInferredFromTrip: Boolean(cleanDate && tDateInferred),
     });
     setTTitle('');
     setTSubtitle('');
     setTRef('');
+    setTValidDate('');
+    setTDateInferred(false);
     setTFile(null);
     setAddingTicket(false);
   };
@@ -395,9 +403,35 @@ export const ToolkitHub: React.FC<ToolkitHubProps> = ({
               <input
                 value={tSubtitle}
                 onChange={(e) => setTSubtitle(e.target.value)}
-                placeholder="时间/航站楼/站台备注"
+                placeholder="时间/航站楼/站台备注（选填）"
                 className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
               />
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  value={tValidDate}
+                  onChange={(e) => {
+                    setTValidDate(e.target.value);
+                    setTDateInferred(false);
+                  }}
+                  className="flex-1 px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTValidDate(trip.startDate);
+                    setTDateInferred(true);
+                  }}
+                  className="px-2.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold shrink-0"
+                >
+                  填入行程出发日
+                </button>
+              </div>
+              {tDateInferred && tValidDate && (
+                <div className="text-[10px] text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg">
+                  当前日期由行程自动推断（可随时手动修改或清空）
+                </div>
+              )}
               <label className="flex items-center justify-between px-3 py-2 rounded-xl bg-white border border-dashed border-indigo-300 cursor-pointer text-xs text-indigo-700">
                 <span className="flex items-center gap-1.5">
                   <Upload className="w-3.5 h-3.5" />
@@ -424,7 +458,7 @@ export const ToolkitHub: React.FC<ToolkitHubProps> = ({
             >
               <div className="flex items-start justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/15 text-indigo-200">
-                  {t.type} · {t.validDate}
+                  {t.type} · {t.validDate ? `${t.validDate}${t.dateInferredFromTrip ? '（由行程自动推断，可修改）' : ''}` : '日期未填写'}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] text-indigo-300 flex items-center gap-1">
@@ -442,8 +476,8 @@ export const ToolkitHub: React.FC<ToolkitHubProps> = ({
                 </div>
               </div>
               <div className="text-sm font-bold">{t.title}</div>
-              <div className="text-xs text-slate-300">{t.subtitle}</div>
-              <div className="text-xs font-mono text-emerald-300 pt-1">确认码：{t.bookingRef}</div>
+              <div className="text-xs text-slate-300">{t.subtitle || '备注未填写'}</div>
+              <div className="text-xs font-mono text-emerald-300 pt-1">确认码：{t.bookingRef || '未填写'}</div>
             </div>
           ))}
         </div>
@@ -647,6 +681,14 @@ export const ToolkitHub: React.FC<ToolkitHubProps> = ({
       )}
 
       {/* ==================== 3. 签证政策 + 官方电子入境卡 + 目的地生存卡 ==================== */}
+      {subTab === 'survival' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-slate-500">签证与入境政策为参考整理</span>
+            <CredibilityBadge level="estimated" source="公开领事政策" />
+          </div>
+        </div>
+      )}
       {subTab === 'survival' && (
         <div className="space-y-3">
           {/* 中国大陆护照签证与电子入境卡速查 */}

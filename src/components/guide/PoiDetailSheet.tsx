@@ -23,6 +23,8 @@ import {
   buildNavigationLinks,
 } from '../../services/deepLinks';
 import { FoodCrossRating } from './FoodCrossRating';
+import { CredibilityBadge } from '../common/CredibilityBadge';
+import { getDefaultFutureDate } from '../../services/plannerEngine';
 import { HotelSmartPicker } from './HotelSmartPicker';
 import { buildPoiFromNearbyFood, fetchNearbyFoodRecommendations, type NearbyFoodSuggestion } from '../../services/nearbyFoodService';
 
@@ -42,8 +44,10 @@ export const PoiDetailSheet: React.FC<PoiDetailSheetProps> = ({ poi, allPois, jp
   const { setSelectedPoiId, openRouteBetween, routeOriginPoiId, openExternalPreview, activeTripId, selectedDayIndex } = useAppStore();
   const [nearbyFoods, setNearbyFoods] = useState<NearbyFoodSuggestion[]>([]);
   const [addedFoodId, setAddedFoodId] = useState<string | null>(null);
+  const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
+    setImgFailed(false);
     let cancelled = false;
     fetchNearbyFoodRecommendations(poi.coords, poi.city, allPois).then((list) => {
       if (!cancelled) setNearbyFoods(list.filter((f) => f.existingPoiId !== poi.id).slice(0, 4));
@@ -109,7 +113,7 @@ export const PoiDetailSheet: React.FC<PoiDetailSheetProps> = ({ poi, allPois, jp
 
   const ticketLinks =
     poi.category === 'transit_hub'
-      ? buildIntercityLinks(poi.city, 'Kyoto', '2026-04-11').slice(0, 4)
+      ? buildIntercityLinks(poi.city, 'Kyoto', getDefaultFutureDate(14)).slice(0, 4)
       : buildAttractionTicketLinks(poi.name, poi.attractionInfo?.officialUrl);
 
   return (
@@ -141,10 +145,23 @@ export const PoiDetailSheet: React.FC<PoiDetailSheetProps> = ({ poi, allPois, jp
         </button>
       </div>
 
-      {/* 高清主图 */}
+      {/* 高清主图（带加载失败优雅占位） */}
       {poi.images[0] && (
-        <div className="relative rounded-2xl overflow-hidden h-44 bg-slate-200">
-          <img src={poi.images[0]} alt={poi.name.zh} className="w-full h-full object-cover" />
+        <div className="relative rounded-2xl overflow-hidden h-44 bg-gradient-to-br from-slate-800 to-indigo-900">
+          {!imgFailed ? (
+            <img
+              src={poi.images[0]}
+              alt={poi.name.zh}
+              onError={() => setImgFailed(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center text-white/85 px-4 text-center">
+              <MapPin className="w-7 h-7 mb-1.5 text-indigo-300" />
+              <div className="text-sm font-bold">{poi.name.zh}</div>
+              <div className="text-[11px] text-white/60 mt-0.5">{poi.city} · {poi.name.en}（离线或图源受限时显示占位）</div>
+            </div>
+          )}
           <div className="absolute bottom-2 left-2 flex flex-wrap gap-1">
             {poi.tags.map((t) => (
               <span
@@ -217,6 +234,16 @@ export const PoiDetailSheet: React.FC<PoiDetailSheetProps> = ({ poi, allPois, jp
       {/* 全场景购票方式与直达网址区块 */}
       {needsTicketSection && (
         <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200/70 space-y-2.5">
+          {poi.attractionInfo?.ticketNote && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-blue-900 bg-white/80 px-2.5 py-1.5 rounded-xl border border-blue-100">
+              <CredibilityBadge
+                level={poi.dataProvenance?.credibility ?? 'estimated'}
+                source={poi.dataProvenance?.sourceLabel ?? '官方参考'}
+                updatedAt={poi.attractionInfo.verifiedAt ?? poi.dataProvenance?.updatedAt}
+              />
+              <span>{poi.attractionInfo.ticketNote}</span>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-blue-900 flex items-center gap-1.5">
               <Ticket className="w-4 h-4 text-blue-600" />

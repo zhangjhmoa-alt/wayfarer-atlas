@@ -11,6 +11,15 @@ export interface MultiLangName {
 
 export type CurrencyCode = 'CNY' | 'JPY' | 'USD' | 'EUR' | 'GBP' | 'KRW' | 'THB' | 'HKD' | 'SGD';
 
+export type DataCredibility = 'live' | 'estimated' | 'demo';
+
+export interface DataProvenance {
+  credibility: DataCredibility;
+  sourceLabel: string;
+  updatedAt: string;
+  note?: string;
+}
+
 export interface MoneyAmount {
   amount: number;
   currency: CurrencyCode;
@@ -93,11 +102,14 @@ export interface POI {
   ratings: PlatformScore[];
   highlights: string[];
   pitfallWarnings: string[];
+  dataProvenance?: DataProvenance;
   attractionInfo?: {
     ticketPrice: MoneyAmount;
     bookingDifficulty: 'walk_in' | 'recommended' | 'must_book_weeks_ahead';
     suggestedDurationMin: number;
     officialUrl?: string;
+    ticketNote?: string;
+    verifiedAt?: string;
   };
   shopInfo?: {
     mustBuyList: string[];
@@ -159,6 +171,11 @@ export interface TransitOption {
   turnSteps?: TurnStep[];
   lineDetail?: TransitLineDetail;
   warnings: TimeValidationWarning[];
+  credibility: DataCredibility;
+  sourceLabel: string;
+  updatedAt: string;
+  fallbackReason?: string;
+  officialQueryUrl?: string;
 }
 
 export interface IntercityOption {
@@ -170,6 +187,9 @@ export interface IntercityOption {
   durationMin: number;
   priceRange: { min: MoneyAmount; max: MoneyAmount };
   badge?: 'fastest' | 'best_value';
+  credibility?: DataCredibility;
+  sourceLabel?: string;
+  updatedAt?: string;
   platforms: (
     | '12306'
     | 'trip'
@@ -182,6 +202,8 @@ export interface IntercityOption {
   )[];
 }
 
+export type MealSlot = 'breakfast' | 'lunch' | 'dinner';
+
 export interface ItineraryItem {
   id: string;
   dayIndex: number;
@@ -192,7 +214,7 @@ export interface ItineraryItem {
   customTitle?: string;
   durationMin?: number;
   estimatedCostCny?: number;
-  mealSlot?: 'lunch' | 'dinner';
+  mealSlot?: MealSlot;
   alternativePoiIds?: string[];
   note?: string;
   rainyDayBackupPoiId?: string;
@@ -226,6 +248,7 @@ export interface Trip {
   travelers: number;
   baseCurrency: CurrencyCode;
   localCurrency: CurrencyCode;
+  isDemo?: boolean;
   preferences?: AIPlanPreferences;
   intercityOptions: IntercityOption[];
   recommendedHotelIds: string[];
@@ -278,6 +301,9 @@ export interface ExpenseEntry {
   amount: MoneyAmount;
   cnyEquivalent: number;
   splitCount: number;
+  lockedRateToCny?: number;
+  rateSource?: string;
+  rateLockedAt?: string;
 }
 
 export interface OfflineTicket {
@@ -290,6 +316,7 @@ export interface OfflineTicket {
   qrPayload?: string;
   imageBlob?: Blob;
   validDate: string;
+  dateInferredFromTrip?: boolean;
 }
 
 export interface PackingItem {

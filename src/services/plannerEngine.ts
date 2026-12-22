@@ -34,8 +34,108 @@ export function addDaysIso(isoDate: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+export function getDefaultFutureDate(offsetDays = 14): string {
+  const d = new Date();
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function parseClockToMin(hhmm?: string): number {
+  if (!hhmm || !hhmm.includes(':')) return 0;
+  const [h, m] = hhmm.split(':').map(Number);
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+}
+
+/** 强制由 endTime - startTime 实时公式计算停留分钟数，杜绝手写矛盾 */
+export function calcDurationMinutes(startTime: string, endTime: string): number {
+  const start = parseClockToMin(startTime);
+  const end = parseClockToMin(endTime);
+  if (end > start) return end - start;
+  if (end < start && start > 0 && end > 0) return end + 24 * 60 - start;
+  return 60;
+}
+
+/** 严格餐次时间窗校验：早餐 06:30-10:30、午餐 11:00-14:30、晚餐 17:00-21:30 */
+export function resolveMealSlotByTime(startTime: string): 'breakfast' | 'lunch' | 'dinner' | undefined {
+  const m = parseClockToMin(startTime);
+  if (m >= 390 && m <= 630) return 'breakfast';
+  if (m >= 660 && m <= 870) return 'lunch';
+  if (m >= 1020 && m <= 1290) return 'dinner';
+  return undefined;
+}
+
+export function normalizeItineraryItem(item: ItineraryItem): ItineraryItem {
+  const durationMin = calcDurationMinutes(item.startTime, item.endTime);
+  const validatedMeal = item.mealSlot ? resolveMealSlotByTime(item.startTime) : undefined;
+  return {
+    ...item,
+    durationMin,
+    mealSlot: validatedMeal,
+  };
+}
+
+export interface DayScheduleConflict {
+  itemId: string;
+  type: 'time_overlap' | 'meal_window' | 'tight_transit';
+  message: string;
+}
+
+export function detectDayScheduleConflicts(day: TripDay, poiMap: Map<string, POI>): DayScheduleConflict[] {
+  const conflicts: DayScheduleConflict[] = [];
+  const sorted = [...day.items].sort((a, b) => a.order - b.order);
+
+  for (let i = 0; i < sorted.length; i++) {
+    const cur = sorted[i];
+    const endM = parseClockToMin(cur.endTime);
+
+    if (cur.mealSlot) {
+      const valid = resolveMealSlotByTime(cur.startTime);
+      if (valid !== cur.mealSlot) {
+        conflicts.push({
+          itemId: cur.id,
+          type: 'meal_window',
+          message: `餐次时间窗异常：${cur.startTime} 不在对应正餐时段（早 06:30-10:30 / 午 11:00-14:30 / 晚 17:00-21:30）`,
+        });
+      }
+    }
+
+    if (i < sorted.length - 1) {
+      const next = sorted[i + 1];
+      const nextStartM = parseClockToMin(next.startTime);
+      if (endM > nextStartM) {
+        conflicts.push({
+          itemId: next.id,
+          type: 'time_overlap',
+          message: `时间重叠：上一站结束于 ${cur.endTime}，但本站开始于 ${next.startTime}`,
+        });
+      } else {
+        const gapMin = nextStartM - endM;
+        const p1 = poiMap.get(cur.poiId);
+        const p2 = poiMap.get(next.poiId);
+        if (p1 && p2) {
+          const km = haversineKm(p1.coords, p2.coords);
+          const minNeeded = Math.round(km * 4 + 8);
+          if (km >= 2.5 && gapMin < minNeeded) {
+            conflicts.push({
+              itemId: next.id,
+              type: 'tight_transit',
+              message: `衔接偏紧：两站直线约 ${km.toFixed(1)} km，预留仅 ${gapMin} 分钟（建议 ≥ ${minNeeded} 分钟）`,
+            });
+          }
+        }
+      }
+    }
+  }
+  return conflicts;
+}
+
 export interface DayAuditResult {
   closedConflicts: { itemId: string; poiName: string; closedNote: string }[];
+  scheduleConflicts: DayScheduleConflict[];
   totalDistanceKm: number;
   optimizedDistanceKm: number;
   canOptimizeOrder: boolean;
@@ -76,22 +176,43 @@ export function auditTripDay(day: TripDay, poiMap: Map<string, POI>): DayAuditRe
 
   return {
     closedConflicts,
+    scheduleConflicts: detectDayScheduleConflicts(day, poiMap),
     totalDistanceKm,
     optimizedDistanceKm,
     canOptimizeOrder: day.items.length >= 3 && totalDistanceKm - optimizedDistanceKm >= 0.4,
   };
 }
 
-/** 固定起点，按最近邻贪心算法顺路重排当日行程，消除折返绕路 */
+/** 顺路重排当日非餐次景点，锚定餐次时间窗（杜绝把午餐移到晚间或把晚餐移到中午），并用公式实时重算 durationMin */
 export function optimizeDayItemsOrder(items: ItineraryItem[], poiMap: Map<string, POI>): ItineraryItem[] {
-  if (items.length <= 2) return items;
-  const remaining = [...items];
-  const result: ItineraryItem[] = [remaining.shift()!];
+  if (items.length <= 2) {
+    return items.map((it, idx) => normalizeItineraryItem({ ...it, order: idx }));
+  }
+
+  const mealIndices = new Set<number>();
+  const nonMealSlots: number[] = [];
+  const nonMealItems: ItineraryItem[] = [];
+
+  items.forEach((it, idx) => {
+    if (it.mealSlot) {
+      mealIndices.add(idx);
+    } else {
+      nonMealSlots.push(idx);
+      nonMealItems.push(it);
+    }
+  });
+
+  if (nonMealItems.length <= 1) {
+    return items.map((it, idx) => normalizeItineraryItem({ ...it, order: idx }));
+  }
+
+  const remaining = [...nonMealItems];
+  const orderedNonMeals: ItineraryItem[] = [remaining.shift()!];
 
   while (remaining.length > 0) {
-    const lastPoi = poiMap.get(result[result.length - 1].poiId);
+    const lastPoi = poiMap.get(orderedNonMeals[orderedNonMeals.length - 1].poiId);
     if (!lastPoi) {
-      result.push(remaining.shift()!);
+      orderedNonMeals.push(remaining.shift()!);
       continue;
     }
     let bestIdx = 0;
@@ -104,16 +225,25 @@ export function optimizeDayItemsOrder(items: ItineraryItem[], poiMap: Map<string
         bestIdx = idx;
       }
     });
-    result.push(remaining.splice(bestIdx, 1)[0]);
+    orderedNonMeals.push(remaining.splice(bestIdx, 1)[0]);
   }
 
   const baseTimes = items.map((i) => ({ startTime: i.startTime, endTime: i.endTime }));
-  return result.map((item, idx) => ({
-    ...item,
-    order: idx,
-    startTime: baseTimes[idx]?.startTime ?? item.startTime,
-    endTime: baseTimes[idx]?.endTime ?? item.endTime,
-  }));
+  const merged: ItineraryItem[] = [...items];
+  nonMealSlots.forEach((slotIdx, i) => {
+    merged[slotIdx] = orderedNonMeals[i];
+  });
+
+  return merged.map((item, idx) => {
+    const startTime = mealIndices.has(idx) ? item.startTime : baseTimes[idx]?.startTime ?? item.startTime;
+    const endTime = mealIndices.has(idx) ? item.endTime : baseTimes[idx]?.endTime ?? item.endTime;
+    return normalizeItineraryItem({
+      ...item,
+      order: idx,
+      startTime,
+      endTime,
+    });
+  });
 }
 
 export function estimateLegDistanceKm(a?: POI, b?: POI): number | null {
@@ -398,19 +528,21 @@ JSON 结构：
     date: addDaysIso(prefs.startDate, dIdx),
     city: d.city,
     themeTitle: d.themeTitle,
-    items: d.items.map((it, iIdx) => ({
-      id: `${tripId}-d${dIdx}-i${iIdx}`,
-      dayIndex: dIdx,
-      order: iIdx,
-      startTime: it.startTime || '09:30',
-      endTime: it.endTime || '11:30',
-      poiId: idLookup.get(it.poiId) ?? newPois[0]?.id ?? '',
-      mealSlot: it.mealSlot,
-      alternativePoiIds: it.alternativePoiIds
-        ?.map((rawId) => idLookup.get(rawId))
-        .filter((x): x is string => Boolean(x)),
-      note: it.note,
-    })),
+    items: d.items.map((it, iIdx) =>
+      normalizeItineraryItem({
+        id: `${tripId}-d${dIdx}-i${iIdx}`,
+        dayIndex: dIdx,
+        order: iIdx,
+        startTime: it.startTime || '09:30',
+        endTime: it.endTime || '11:30',
+        poiId: idLookup.get(it.poiId) ?? newPois[0]?.id ?? '',
+        mealSlot: it.mealSlot,
+        alternativePoiIds: it.alternativePoiIds
+          ?.map((rawId) => idLookup.get(rawId))
+          .filter((x): x is string => Boolean(x)),
+        note: it.note,
+      })
+    ),
   }));
 
   const cityHotelChoices: Record<string, string[]> = {};
@@ -662,7 +794,7 @@ async function generateViaLocalSmartEngine(
           order: 0,
           startTime: '09:30',
           endTime: '11:45',
-          durationMin: 135,
+          durationMin: calcDurationMinutes('09:30', '11:45'),
           poiId: dayAttr1.id,
           rainyDayBackupPoiId: indoorBackup?.id,
           note: '上午核心地标，避开正午高峰',
@@ -677,7 +809,7 @@ async function generateViaLocalSmartEngine(
           order: 1,
           startTime: '12:15',
           endTime: '13:45',
-          durationMin: 90,
+          durationMin: calcDurationMinutes('12:15', '13:45'),
           poiId: lunchPoi.id,
           mealSlot: 'lunch',
           alternativePoiIds: foodOptionIds,
@@ -695,7 +827,7 @@ async function generateViaLocalSmartEngine(
           order: 2,
           startTime: '14:30',
           endTime: '17:30',
-          durationMin: 180,
+          durationMin: calcDurationMinutes('14:30', '17:30'),
           poiId: dayAttr2.id,
           rainyDayBackupPoiId: indoorBackup?.id,
           note: '下午顺路片区游览',
@@ -710,7 +842,7 @@ async function generateViaLocalSmartEngine(
           order: 3,
           startTime: '18:30',
           endTime: '20:15',
-          durationMin: 105,
+          durationMin: calcDurationMinutes('18:30', '20:15'),
           poiId: dinnerPoi.id,
           mealSlot: 'dinner',
           alternativePoiIds: foodOptionIds,

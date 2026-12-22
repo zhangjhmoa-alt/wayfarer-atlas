@@ -30,8 +30,14 @@ import { ToolkitHub } from '../toolkit/ToolkitHub';
 import { SettingsModal } from '../settings/SettingsModal';
 import { NavigationOverlay } from '../routing/NavigationOverlay';
 import { ExternalPlatformDrawer } from '../common/ExternalPlatformDrawer';
-import { getExchangeRatesToCNY } from '../../services/freeApi';
-import type { AppTab, CurrencyCode } from '../../types';
+import {
+  getCachedExchangeRateSnapshot,
+  getExchangeRateSnapshot,
+  inferCurrencyByCountryOrCity,
+  subscribeExchangeRates,
+  type ExchangeRateSnapshot,
+} from '../../services/exchangeRateService';
+import type { AppTab } from '../../types';
 
 const NAV_ITEMS: { key: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { key: 'explore', label: '地图', icon: MapIcon },
@@ -40,18 +46,6 @@ const NAV_ITEMS: { key: AppTab; label: string; icon: React.ComponentType<{ class
   { key: 'footprint', label: '足迹', icon: Footprints },
   { key: 'toolkit', label: '工具箱', icon: Briefcase },
 ];
-
-const DEFAULT_RATES: Record<CurrencyCode, number> = {
-  CNY: 1,
-  JPY: 0.048,
-  USD: 7.24,
-  EUR: 7.85,
-  GBP: 9.18,
-  KRW: 0.0052,
-  THB: 0.21,
-  HKD: 0.93,
-  SGD: 5.42,
-};
 
 export const AppShell: React.FC = () => {
   const { isSplitScreen } = useDeviceLayout();
@@ -72,14 +66,17 @@ export const AppShell: React.FC = () => {
     activeNavigation,
   } = useAppStore();
 
-  const [ratesToCny, setRatesToCny] = useState<Record<CurrencyCode, number>>(DEFAULT_RATES);
+  const [fxSnapshot, setFxSnapshot] = useState<ExchangeRateSnapshot>(() => getCachedExchangeRateSnapshot());
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
-    getExchangeRatesToCNY().then(setRatesToCny);
+    const unsub = subscribeExchangeRates(setFxSnapshot);
+    getExchangeRateSnapshot().then(setFxSnapshot);
+    return unsub;
   }, []);
 
+  const ratesToCny = fxSnapshot.ratesToCny;
   const jpyToCny = ratesToCny.JPY;
 
   const pois = useLiveQuery(() => db.pois.toArray(), []) ?? [];
@@ -96,6 +93,9 @@ export const AppShell: React.FC = () => {
   const survivalCards = useLiveQuery(() => db.survivalCards.toArray(), []) ?? [];
 
   const selectedPoi = pois.find((p) => p.id === selectedPoiId) ?? null;
+  const suggestedLocalCurrency = selectedPoi
+    ? inferCurrencyByCountryOrCity(`${selectedPoi.country} ${selectedPoi.city}`)
+    : trip?.localCurrency ?? inferCurrencyByCountryOrCity(trip?.title ?? '');
 
   const handleTabChange = (tab: AppTab) => {
     if (tab === 'explore') {
@@ -180,6 +180,7 @@ export const AppShell: React.FC = () => {
           footprints={footprints}
           expenses={expenses}
           ratesToCny={ratesToCny}
+          fxSnapshot={fxSnapshot}
         />
       );
     }
@@ -252,7 +253,7 @@ export const AppShell: React.FC = () => {
             <WorldMap pois={pois} trip={trip} footprints={footprints} />
             {!activeNavigation && (
               <div className="absolute bottom-4 left-4 right-4 z-[520] pointer-events-none">
-                <MiniCurrencyBar />
+                <MiniCurrencyBar suggestedLocalCurrency={suggestedLocalCurrency} />
               </div>
             )}
           </main>
@@ -285,7 +286,7 @@ export const AppShell: React.FC = () => {
           {/* iPhone 主页地图底部悬浮迷你汇率条（抽屉收起时显示，极简不遮挡） */}
           {!isDrawerOpen && !activeNavigation && (
             <div className="fixed left-3 right-3 bottom-[76px] z-[550] pointer-events-none">
-              <MiniCurrencyBar />
+              <MiniCurrencyBar suggestedLocalCurrency={suggestedLocalCurrency} />
             </div>
           )}
 

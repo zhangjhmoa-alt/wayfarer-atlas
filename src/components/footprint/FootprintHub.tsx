@@ -20,6 +20,8 @@ import { db } from '../../db/schema';
 import { saveMediaFiles } from '../../db/mediaStorage';
 import { exportStandaloneHtmlJournal, exportTimelinePng } from '../../services/exportService';
 import { formatMoney } from '../../services/freeApi';
+import type { ExchangeRateSnapshot } from '../../services/exchangeRateService';
+import { CredibilityBadge } from '../common/CredibilityBadge';
 import { useAppStore } from '../../stores/useAppStore';
 import { FootprintLocationPicker } from './FootprintLocationPicker';
 import type {
@@ -98,6 +100,7 @@ interface FootprintHubProps {
   footprints: FootprintRecord[];
   expenses: ExpenseEntry[];
   ratesToCny: Record<CurrencyCode, number>;
+  fxSnapshot?: ExchangeRateSnapshot;
 }
 
 export const FootprintHub: React.FC<FootprintHubProps> = ({
@@ -105,7 +108,9 @@ export const FootprintHub: React.FC<FootprintHubProps> = ({
   footprints,
   expenses,
   ratesToCny,
+  fxSnapshot,
 }) => {
+  const [showLiveRateRefId, setShowLiveRateRefId] = useState<string | null>(null);
   const {
     flyTo,
     showPlannedTrack,
@@ -253,6 +258,9 @@ export const FootprintHub: React.FC<FootprintHubProps> = ({
         amount: { amount: amountNum, currency },
         cnyEquivalent: Math.round(amountNum * rate),
         splitCount: trip.travelers,
+        lockedRateToCny: rate,
+        rateSource: fxSnapshot?.sourceLabel ?? '统一汇率源',
+        rateLockedAt: fxSnapshot?.updatedAt ?? new Date().toISOString().slice(0, 10),
       };
       await db.expenses.put(entry);
     }
@@ -291,6 +299,9 @@ export const FootprintHub: React.FC<FootprintHubProps> = ({
       amount: { amount: num, currency: expCurr },
       cnyEquivalent: Math.round(num * rate),
       splitCount: trip.travelers,
+      lockedRateToCny: rate,
+      rateSource: fxSnapshot?.sourceLabel ?? '统一汇率源',
+      rateLockedAt: fxSnapshot?.updatedAt ?? new Date().toISOString().slice(0, 10),
     });
     setExpTitle('');
     setExpAmount('');
@@ -729,29 +740,69 @@ export const FootprintHub: React.FC<FootprintHubProps> = ({
             </div>
           </form>
 
+          {fxSnapshot && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px] text-slate-600">
+              <span>账本与底部汇率条共用统一汇率源</span>
+              <CredibilityBadge
+                level={fxSnapshot.credibility}
+                source={fxSnapshot.sourceLabel}
+                updatedAt={fxSnapshot.updatedAt}
+              />
+            </div>
+          )}
+
           <div className="space-y-1.5">
-            {expenses.map((e) => (
-              <div
-                key={e.id}
-                className="px-3 py-2.5 rounded-xl bg-white border border-slate-200 flex items-center justify-between text-xs"
-              >
-                <div className="min-w-0">
-                  <div className="font-semibold text-slate-900 truncate">{e.title}</div>
-                  <div className="text-[11px] text-slate-400">
-                    {e.date} · {CATEGORY_LABEL[e.category].label} · {formatMoney(e.amount.amount, e.amount.currency)}
+            {expenses.map((e) => {
+              const liveRate = ratesToCny[e.amount.currency] ?? 1;
+              const liveRefCny = Number((e.amount.amount * liveRate).toFixed(2));
+              const isExpanded = showLiveRateRefId === e.id;
+              return (
+                <div
+                  key={e.id}
+                  onClick={() => setShowLiveRateRefId(isExpanded ? null : e.id)}
+                  className="px-3 py-2.5 rounded-xl bg-white border border-slate-200 space-y-1 text-xs cursor-pointer hover:border-indigo-300 transition"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-900 truncate">{e.title}</div>
+                      <div className="text-[11px] text-slate-400">
+                        {e.date} · {CATEGORY_LABEL[e.category].label} · {formatMoney(e.amount.amount, e.amount.currency)}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        <div className="font-bold text-slate-900">¥{e.cnyEquivalent}</div>
+                        {e.amount.currency !== 'CNY' && (
+                          <div className="text-[10px] text-indigo-600">
+                            实时参考 ¥{liveRefCny}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          db.expenses.delete(e.id);
+                        }}
+                        className="text-slate-300 hover:text-rose-500"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
+                  {isExpanded && e.amount.currency !== 'CNY' && (
+                    <div className="pt-1.5 border-t border-slate-100 text-[10px] text-slate-500 flex flex-wrap items-center justify-between gap-1">
+                      <span>
+                        记账锁定汇率：{e.lockedRateToCny ? e.lockedRateToCny.toFixed(5) : (e.cnyEquivalent / Math.max(1, e.amount.amount)).toFixed(5)}
+                        {e.rateSource ? `（${e.rateSource}）` : ''}
+                      </span>
+                      <span className="text-indigo-700 font-semibold">
+                        按今日实时汇率参考：¥{liveRefCny}（1 {e.amount.currency} ≈ ¥{liveRate.toFixed(5)}）
+                      </span>
+                    </div>
+                  )}
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-bold text-slate-900">¥{e.cnyEquivalent}</span>
-                  <button
-                    onClick={() => db.expenses.delete(e.id)}
-                    className="text-slate-300 hover:text-rose-500"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

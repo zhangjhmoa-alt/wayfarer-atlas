@@ -39,9 +39,12 @@ import { useAppStore } from '../../stores/useAppStore';
 import {
   addDaysIso,
   auditTripDay,
+  calcDurationMinutes,
   estimateLegDistanceKm,
   optimizeDayItemsOrder,
+  resolveMealSlotByTime,
 } from '../../services/plannerEngine';
+import { CredibilityBadge } from '../common/CredibilityBadge';
 import { searchGlobalPlace, type GeocodeResult } from '../../services/freeApi';
 import {
   buildPoiFromNearbyFood,
@@ -107,7 +110,6 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
   const [titleDraft, setTitleDraft] = useState(item.customTitle ?? poi.name.zh);
   const [startDraft, setStartDraft] = useState(item.startTime);
   const [endDraft, setEndDraft] = useState(item.endTime);
-  const [durationDraft, setDurationDraft] = useState(String(item.durationMin ?? 90));
   const [costDraft, setCostDraft] = useState(String(item.estimatedCostCny ?? ''));
   const [modeDraft, setModeDraft] = useState<TransportMode>(item.selectedTransitMode ?? 'subway');
   const [noteDraft, setNoteDraft] = useState(item.note ?? '');
@@ -124,12 +126,16 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
 
   const legKm = estimateLegDistanceKm(poi, nextPoi ?? undefined);
 
+  const computedDurationMin = calcDurationMinutes(item.startTime, item.endTime);
+  const draftDurationMin = calcDurationMinutes(startDraft, endDraft);
+
   const handleSaveInline = () => {
     onUpdateItem(item.id, {
       customTitle: titleDraft.trim() && titleDraft.trim() !== poi.name.zh ? titleDraft.trim() : undefined,
       startTime: startDraft,
       endTime: endDraft,
-      durationMin: Number(durationDraft) || undefined,
+      durationMin: draftDurationMin,
+      mealSlot: item.mealSlot ? resolveMealSlotByTime(startDraft) : undefined,
       estimatedCostCny: costDraft.trim() ? Number(costDraft) : undefined,
       selectedTransitMode: modeDraft,
       note: noteDraft.trim() || undefined,
@@ -221,11 +227,9 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
 
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
               <span>{poi.openingHoursText}</span>
-              {item.durationMin && (
-                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-                  约 {item.durationMin} 分钟
-                </span>
-              )}
+              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                停留 {computedDurationMin} 分钟
+              </span>
               {item.estimatedCostCny !== undefined && (
                 <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold">
                   预算 ¥{item.estimatedCostCny}
@@ -773,6 +777,13 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
         </button>
       </div>
 
+      {activeTrip.isDemo && (
+        <div className="px-3 py-2 rounded-2xl bg-violet-50/80 border border-violet-200/80 flex items-center justify-between gap-2 text-[11px] text-violet-900">
+          <span>当前为预置示范行程（日期已动态生成为未来日期，可直接编辑或新建个人行程）</span>
+          <CredibilityBadge level="demo" compact />
+        </div>
+      )}
+
       {/* 行程总控无损编辑抽屉 */}
       {editingTripMeta && (
         <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
@@ -909,7 +920,19 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
               </button>
             )}
 
-            {audit.closedConflicts.length > 0 && (
+            {audit.scheduleConflicts.length > 0 && (
+        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 space-y-1 text-xs text-amber-900">
+          <div className="font-bold flex items-center gap-1.5">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            检测到 {audit.scheduleConflicts.length} 项时间/衔接冲突预警
+          </div>
+          {audit.scheduleConflicts.map((c, idx) => (
+            <div key={`${c.itemId}-${idx}`} className="text-[11px]">• {c.message}</div>
+          ))}
+        </div>
+      )}
+
+      {audit.closedConflicts.length > 0 && (
               <div className="p-2 rounded-xl bg-rose-100 text-rose-800 text-[11px] font-semibold">
                 ⚠️ 发现 {audit.closedConflicts.length} 处闭馆日冲突，请点击编辑将其跨天移至其他日期。
               </div>
