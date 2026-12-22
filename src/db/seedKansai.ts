@@ -7,6 +7,8 @@ import type {
   PackingItem,
   CitySurvivalCard,
 } from '../types';
+import { addDaysIso, getDefaultFutureDate } from '../services/plannerEngine';
+import { getCachedExchangeRateSnapshot } from '../services/exchangeRateService';
 
 export const SEED_TRIP_ID = 'trip-kansai-5d';
 
@@ -559,7 +561,7 @@ export const SEED_EXPENSES: ExpenseEntry[] = [
   { id: 'exp-1', tripId: SEED_TRIP_ID, footprintId: 'fp-1', date: DEMO_START_DATE, title: '南海电铁 Rapi:t 双人票', category: 'transit', amount: { amount: 2900, currency: 'JPY' }, cnyEquivalent: 139, splitCount: 2 },
   { id: 'exp-2', tripId: SEED_TRIP_ID, footprintId: 'fp-2', date: DEMO_START_DATE, title: '美津の大阪烧晚餐', category: 'food', amount: { amount: 4650, currency: 'JPY' }, cnyEquivalent: 223, splitCount: 2 },
   { id: 'exp-3', tripId: SEED_TRIP_ID, date: DEMO_START_DATE, title: '大阪十字酒店 1 晚', category: 'hotel', amount: { amount: 22900, currency: 'JPY' }, cnyEquivalent: 1099, splitCount: 2 },
-  { id: 'exp-4', tripId: SEED_TRIP_ID, date: addDaysIso(DEMO_START_DATE, 1), title: '京都四条三井花园 3 晚', category: 'hotel', amount: { amount: 50700, currency: 'JPY' }, cnyEquivalent: 2434, splitCount: 2 },
+  { id: 'exp-4', tripId: SEED_TRIP_ID, date: addDaysIso(DEMO_START_DATE, 1), title: '京都四条三井花园 3 晚', category: 'hotel', amount: { amount: 50700, currency: 'JPY' }, cnyEquivalent: Math.round(50700 * DEMO_JPY_TO_CNY), lockedRateToCny: DEMO_JPY_TO_CNY, rateSource: DEMO_FX.sourceLabel, rateLockedAt: DEMO_START_DATE, splitCount: 2 },
 ];
 
 export const SEED_TICKETS: OfflineTicket[] = [

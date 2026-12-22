@@ -323,14 +323,9 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
                   </label>
                   <label className="space-y-0.5">
                     <span className="text-[10px] text-slate-500">停留(分)</span>
-                    <input
-                      type="number"
-                      min={15}
-                      step={15}
-                      value={durationDraft}
-                      onChange={(e) => setDurationDraft(e.target.value)}
-                      className="w-full px-2 py-1 rounded-lg bg-white border border-slate-200"
-                    />
+                    <div className="w-full px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 font-mono">
+                      {draftDurationMin} 分
+                    </div>
                   </label>
                 </div>
 
