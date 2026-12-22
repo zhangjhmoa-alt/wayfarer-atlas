@@ -45,6 +45,7 @@ export const PoiDetailSheet: React.FC<PoiDetailSheetProps> = ({ poi, allPois, jp
   const [nearbyFoods, setNearbyFoods] = useState<NearbyFoodSuggestion[]>([]);
   const [addedFoodId, setAddedFoodId] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
+  const [fpImported, setFpImported] = useState<string | null>(null);
 
   useEffect(() => {
     setImgFailed(false);
@@ -88,6 +89,25 @@ export const PoiDetailSheet: React.FC<PoiDetailSheetProps> = ({ poi, allPois, jp
     await db.trips.update(trip.id, { days: updatedDays, updatedAt: Date.now() });
     setAddedFoodId(food.id);
     setTimeout(() => setAddedFoodId(null), 2500);
+  };
+
+  const handleImportPoiToFootprint = async (style: 'straight' | 'curved') => {
+    await db.footprints.put({
+      id: `fp-poi-${Date.now()}`,
+      tripId: activeTripId,
+      dayIndex: selectedDayIndex,
+      title: poi.name.zh,
+      coords: poi.coords,
+      timestamp: Date.now(),
+      category: poi.category === 'food' ? 'food' : poi.category === 'hotel' ? 'hotel' : poi.category === 'shop' ? 'shopping' : 'ticket',
+      actualTransportMode: style === 'curved' ? 'special' : 'walk',
+      quickTags: [style === 'curved' ? '特色交通弧线导入' : '地图单点导入'],
+      comment: `${poi.city} · ${poi.address}`,
+      mediaIds: [],
+      connectionStyle: style,
+    });
+    setFpImported(style);
+    setTimeout(() => setFpImported(null), 2200);
   };
 
   const toggleBookmark = async () => {
@@ -204,6 +224,32 @@ export const PoiDetailSheet: React.FC<PoiDetailSheetProps> = ({ poi, allPois, jp
             <ExternalLink className="w-3.5 h-3.5" />
           </button>
         )}
+      </div>
+
+      {/* 模式 B：地图单点一键导入足迹（支持直连或弧线，适配渡轮/缆车/飞机等特色交通） */}
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={() => handleImportPoiToFootprint('straight')}
+          className={`py-2 px-3 rounded-xl text-[11px] font-bold border transition ${
+            fpImported === 'straight'
+              ? 'bg-emerald-600 text-white border-emerald-600'
+              : 'bg-emerald-50/80 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+          }`}
+        >
+          {fpImported === 'straight' ? '✓ 已导入足迹（直连）' : '一键导入足迹（直连）'}
+        </button>
+        <button
+          type="button"
+          onClick={() => handleImportPoiToFootprint('curved')}
+          className={`py-2 px-3 rounded-xl text-[11px] font-bold border transition ${
+            fpImported === 'curved'
+              ? 'bg-teal-600 text-white border-teal-600'
+              : 'bg-teal-50/80 border-teal-200 text-teal-800 hover:bg-teal-100'
+          }`}
+        >
+          {fpImported === 'curved' ? '✓ 已导入足迹（弧线）' : '弧线导入（渡轮/缆车/航班）'}
+        </button>
       </div>
 
       {/* 营业时间 + 闭馆日防坑提醒 */}

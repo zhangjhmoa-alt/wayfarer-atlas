@@ -5,6 +5,7 @@ import type {
   ExternalPreviewTarget,
   GeoPoint,
   MapLayerStyle,
+  MapPanelMode,
   PoiCategory,
   TransitOption,
 } from '../types';
@@ -26,6 +27,8 @@ interface ActiveRouteOverlay {
 
 interface AppState {
   activeTab: AppTab;
+  mapPanelMode: MapPanelMode;
+  tripsSubTab: 'planner' | 'footprint';
   activeTripId: string;
   selectedPoiId: string | null;
   selectedDayIndex: number;
@@ -33,12 +36,16 @@ interface AppState {
   mapLayer: MapLayerStyle;
   showPlannedTrack: boolean;
   showRealityTrack: boolean;
+  showMemoryAnchors: boolean;
+  memoryCategoryFilter: string;
+  pickingMemoryLocation: boolean;
+  pendingMemoryCoords: GeoPoint | null;
+
   mapCamera: MapCameraTarget;
   userLocation: GeoPoint | null;
   userHeading: number | null;
   isTrackingGps: boolean;
 
-  // V2 极简纯粹地图：默认隐藏抽屉，按需平滑弹出
   isDrawerOpen: boolean;
   sheetSnap: 'collapsed' | 'half' | 'full';
   isRightPanelOpen: boolean;
@@ -49,11 +56,12 @@ interface AppState {
   withLargeLuggage: boolean;
   activeRouteOverlay: ActiveRouteOverlay | null;
 
-  // V2 阶段B：专注逐向导航模式 & 站内外部平台预览抽屉
   activeNavigation: ActiveNavigationState | null;
   externalPreview: ExternalPreviewTarget | null;
 
   setActiveTab: (tab: AppTab, openPanel?: boolean) => void;
+  setMapPanelMode: (mode: MapPanelMode, openPanel?: boolean) => void;
+  setTripsSubTab: (sub: 'planner' | 'footprint') => void;
   setActiveTripId: (id: string) => void;
   setSelectedPoiId: (id: string | null) => void;
   setSelectedDayIndex: (day: number) => void;
@@ -61,6 +69,10 @@ interface AppState {
   setMapLayer: (layer: MapLayerStyle) => void;
   togglePlannedTrack: () => void;
   toggleRealityTrack: () => void;
+  toggleMemoryAnchors: () => void;
+  setMemoryCategoryFilter: (catId: string) => void;
+  setPickingMemoryLocation: (picking: boolean) => void;
+  setPendingMemoryCoords: (coords: GeoPoint | null) => void;
   flyTo: (center: GeoPoint, zoom?: number) => void;
   setUserLocation: (loc: GeoPoint | null) => void;
   setUserHeading: (heading: number | null) => void;
@@ -90,7 +102,9 @@ interface AppState {
 }
 
 export const useAppStore = create<AppState>((set) => ({
-  activeTab: 'explore',
+  activeTab: 'map',
+  mapPanelMode: 'browse',
+  tripsSubTab: 'planner',
   activeTripId: SEED_TRIP_ID,
   selectedPoiId: null,
   selectedDayIndex: 0,
@@ -98,6 +112,11 @@ export const useAppStore = create<AppState>((set) => ({
   mapLayer: 'standard',
   showPlannedTrack: true,
   showRealityTrack: true,
+  showMemoryAnchors: true,
+  memoryCategoryFilter: 'all',
+  pickingMemoryLocation: false,
+  pendingMemoryCoords: null,
+
   mapCamera: {
     center: { lat: 34.835, lng: 135.635 },
     zoom: 10,
@@ -127,10 +146,21 @@ export const useAppStore = create<AppState>((set) => ({
       isRightPanelOpen: openPanel,
       sheetSnap: openPanel ? 'half' : 'collapsed',
     }),
+  setMapPanelMode: (mapPanelMode, openPanel = true) =>
+    set({
+      activeTab: 'map',
+      mapPanelMode,
+      isDrawerOpen: openPanel,
+      isRightPanelOpen: openPanel,
+      sheetSnap: openPanel ? 'half' : 'collapsed',
+    }),
+  setTripsSubTab: (tripsSubTab) => set({ tripsSubTab }),
   setActiveTripId: (activeTripId) => set({ activeTripId }),
   setSelectedPoiId: (selectedPoiId) =>
     set((s) => ({
       selectedPoiId,
+      activeTab: selectedPoiId ? 'map' : s.activeTab,
+      mapPanelMode: selectedPoiId ? 'poi' : s.mapPanelMode === 'poi' ? 'browse' : s.mapPanelMode,
       isDrawerOpen: selectedPoiId ? true : s.isDrawerOpen,
       isRightPanelOpen: selectedPoiId ? true : s.isRightPanelOpen,
       sheetSnap: selectedPoiId ? 'half' : s.sheetSnap,
@@ -140,6 +170,10 @@ export const useAppStore = create<AppState>((set) => ({
   setMapLayer: (mapLayer) => set({ mapLayer }),
   togglePlannedTrack: () => set((s) => ({ showPlannedTrack: !s.showPlannedTrack })),
   toggleRealityTrack: () => set((s) => ({ showRealityTrack: !s.showRealityTrack })),
+  toggleMemoryAnchors: () => set((s) => ({ showMemoryAnchors: !s.showMemoryAnchors })),
+  setMemoryCategoryFilter: (memoryCategoryFilter) => set({ memoryCategoryFilter }),
+  setPickingMemoryLocation: (pickingMemoryLocation) => set({ pickingMemoryLocation }),
+  setPendingMemoryCoords: (pendingMemoryCoords) => set({ pendingMemoryCoords }),
   flyTo: (center, zoom = 15) =>
     set((s) => ({ mapCamera: { center, zoom, nonce: s.mapCamera.nonce + 1 } })),
   setUserLocation: (userLocation) => set({ userLocation }),
@@ -153,7 +187,8 @@ export const useAppStore = create<AppState>((set) => ({
     set({
       routeOriginPoiId: originId,
       routeDestPoiId: destId,
-      activeTab: 'routing',
+      activeTab: 'map',
+      mapPanelMode: 'route',
       isDrawerOpen: true,
       isRightPanelOpen: true,
       sheetSnap: 'half',

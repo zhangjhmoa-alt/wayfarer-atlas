@@ -1,43 +1,17 @@
-import React, { useEffect, useMemo } from 'react';
-import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap } from 'react-leaflet';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
-import { LocateFixed, Layers, Navigation } from 'lucide-react';
-import type { FootprintRecord, MapLayerStyle, POI, PoiCategory, Trip } from '../../types';
+import { LocateFixed, Layers, Navigation, Sparkles, Info, X } from 'lucide-react';
+import type { FootprintRecord, MapLayerStyle, MemoryAnchor, POI, PoiCategory, Trip } from '../../types';
 import { useAppStore } from '../../stores/useAppStore';
-
-/**
- * 100% 永久免 API Key、绝不出现 API key required 白屏的高清底图配置
- * 默认采用 Esri World Street Map（Apple Maps 风格清晰柔和配色 + Retina 渲染）
- */
-const TILE_CONFIG: Record<
-  MapLayerStyle,
-  { url: string; labelUrl?: string; attribution: string; label: string }
-> = {
-  standard: {
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-    attribution: '&copy; Esri & OpenStreetMap contributors',
-    label: '高清标准',
-  },
-  terrain: {
-    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; OpenStreetMap contributors',
-    label: 'OSM 街道',
-  },
-  satellite: {
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    labelUrl:
-      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-    attribution: '&copy; Esri World Imagery',
-    label: '卫星实景',
-  },
-  dark: {
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    labelUrl:
-      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-    attribution: '&copy; Esri Dark Canvas',
-    label: '暗夜极简',
-  },
-};
+import { useDeviceLayout } from '../../hooks/useDeviceLayout';
+import {
+  TILE_LAYERS,
+  buildCurvedArc,
+  fromDisplayLatLng,
+  isInsideChinaMainland,
+  toDisplayLatLng,
+} from '../../services/geoRegionService';
 
 const CATEGORY_STYLE: Record<PoiCategory, { bg: string; emoji: string }> = {
   attraction: { bg: '#2563eb', emoji: '⛩️' },
@@ -65,6 +39,15 @@ function createPoiIcon(category: PoiCategory, isSelected: boolean, isBookmarked:
   });
 }
 
+function createMemoryAnchorIcon(color: string, emoji: string) {
+  return L.divIcon({
+    className: 'wayfarer-marker-wrapper',
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+    html: `<div style="width:30px;height:30px;border-radius:10px;transform:rotate(45deg);background:${color};border:2px solid #ffffff;box-shadow:0 4px 12px rgba(15,23,42,0.28);display:flex;align-items:center;justify-content:center;"><span style="transform:rotate(-45deg);font-size:13px;">${emoji}</span></div>`,
+  });
+}
+
 function createUserLocationIcon(heading: number | null) {
   const cone =
     heading !== null && !Number.isNaN(heading)
@@ -84,38 +67,77 @@ function createUserLocationIcon(heading: number | null) {
   });
 }
 
-function CameraController() {
+function MapInteractionBridge({ usesGcj02 }: { usesGcj02: boolean }) {
   const map = useMap();
+  const { isSplitScreen } = useDeviceLayout();
   const mapCamera = useAppStore((s) => s.mapCamera);
   const activeRouteOverlay = useAppStore((s) => s.activeRouteOverlay);
   const activeNavigation = useAppStore((s) => s.activeNavigation);
   const userLocation = useAppStore((s) => s.userLocation);
+  const isRightPanelOpen = useAppStore((s) => s.isRightPanelOpen);
+  const isDrawerOpen = useAppStore((s) => s.isDrawerOpen);
+  const pickingMemoryLocation = useAppStore((s) => s.pickingMemoryLocation);
+  const setPendingMemoryCoords = useAppStore((s) => s.setPendingMemoryCoords);
+  const setPickingMemoryLocation = useAppStore((s) => s.setPickingMemoryLocation);
+  const setMapPanelMode = useAppStore((s) => s.setMapPanelMode);
+
+  useMapEvents({
+    click(e) {
+      if (!pickingMemoryLocation) return;
+      const wgs = fromDisplayLatLng(e.latlng.lat, e.latlng.lng, usesGcj02);
+      setPendingMemoryCoords(wgs);
+      setPickingMemoryLocation(false);
+      setMapPanelMode('memories', true);
+    },
+  });
+
+  // 避让侧边栏/底部抽屉的动态边距计算
+  const getSafePadding = (): { topLeft: [number, number]; bottomRight: [number, number] } => {
+    if (isSplitScreen) {
+      return {
+        topLeft: [48, 96],
+        bottomRight: [isRightPanelOpen ? 70 : 48, 86],
+      };
+    }
+    return {
+      topLeft: [32, 112],
+      bottomRight: [32, isDrawerOpen ? 300 : 120],
+    };
+  };
 
   useEffect(() => {
     if (mapCamera.nonce === 0) return;
-    map.flyTo([mapCamera.center.lat, mapCamera.center.lng], mapCamera.zoom, {
-      duration: 0.7,
-    });
-  }, [map, mapCamera]);
+    const target = toDisplayLatLng(mapCamera.center, usesGcj02);
+    map.flyTo(target, mapCamera.zoom, { duration: 0.65 });
+  }, [map, mapCamera, usesGcj02]);
 
   useEffect(() => {
     if (activeNavigation) return;
     if (activeRouteOverlay && activeRouteOverlay.polyline.length >= 2) {
-      const bounds = L.latLngBounds(activeRouteOverlay.polyline);
-      map.fitBounds(bounds, { padding: [70, 70], maxZoom: 15, animate: true });
+      const converted = activeRouteOverlay.polyline.map(([lat, lng]) =>
+        toDisplayLatLng({ lat, lng }, usesGcj02)
+      );
+      const bounds = L.latLngBounds(converted);
+      const pad = getSafePadding();
+      map.fitBounds(bounds, {
+        paddingTopLeft: pad.topLeft,
+        paddingBottomRight: pad.bottomRight,
+        maxZoom: 15,
+        animate: true,
+      });
     }
-  }, [map, activeRouteOverlay, activeNavigation]);
+  }, [map, activeRouteOverlay, activeNavigation, usesGcj02, isSplitScreen, isRightPanelOpen, isDrawerOpen]);
 
-  // 专注导航模式自动跟随当前步骤位置或实时 GPS 位置
   useEffect(() => {
     if (!activeNavigation) return;
     const step = activeNavigation.option.turnSteps?.[activeNavigation.currentStepIndex];
     if (step) {
-      map.flyTo(step.location, 17, { duration: 0.6 });
+      const pt = toDisplayLatLng({ lat: step.location[0], lng: step.location[1] }, usesGcj02);
+      map.flyTo(pt, 17, { duration: 0.6 });
     } else if (userLocation) {
-      map.flyTo([userLocation.lat, userLocation.lng], 17, { duration: 0.6 });
+      map.flyTo(toDisplayLatLng(userLocation, usesGcj02), 17, { duration: 0.6 });
     }
-  }, [map, activeNavigation?.currentStepIndex, Boolean(activeNavigation)]);
+  }, [map, activeNavigation?.currentStepIndex, Boolean(activeNavigation), usesGcj02]);
 
   return null;
 }
@@ -124,18 +146,22 @@ interface WorldMapProps {
   pois: POI[];
   trip?: Trip;
   footprints: FootprintRecord[];
+  memoryAnchors: MemoryAnchor[];
 }
 
-export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints }) => {
+export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memoryAnchors }) => {
   const {
     mapLayer,
     setMapLayer,
     selectedPoiId,
     setSelectedPoiId,
-    setActiveTab,
+    setMapPanelMode,
     categoryFilter,
     showPlannedTrack,
     showRealityTrack,
+    showMemoryAnchors,
+    memoryCategoryFilter,
+    pickingMemoryLocation,
     mapCamera,
     flyTo,
     userLocation,
@@ -148,7 +174,16 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints }) =>
     activeNavigation,
   } = useAppStore();
 
-  const [layerMenuOpen, setLayerMenuOpen] = React.useState(false);
+  const [layerMenuOpen, setLayerMenuOpen] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
+  const tileErrCountRef = useRef(0);
+
+  const layerCfg = TILE_LAYERS[mapLayer];
+  const usesGcj02 = layerCfg.usesGcj02;
+
+  // 若进入中国大陆视野且当前为默认海外底图，提供温和建议（不强制打断）
+  const inChinaMainland = isInsideChinaMainland(mapCamera.center.lat, mapCamera.center.lng);
 
   // 开启实时 GPS 追踪（watchPosition）
   useEffect(() => {
@@ -170,11 +205,28 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints }) =>
     };
   }, [isTrackingGps, setUserLocation, setUserHeading]);
 
+  const handleTileError = () => {
+    tileErrCountRef.current += 1;
+    if (tileErrCountRef.current >= 5) {
+      tileErrCountRef.current = 0;
+      const nextLayer = layerCfg.fallbackTo;
+      setMapLayer(nextLayer);
+      setFallbackNotice(`当前底图加载异常，已自动切换至「${TILE_LAYERS[nextLayer].label}」`);
+      setTimeout(() => setFallbackNotice(null), 4500);
+    }
+  };
+
   const visiblePois = useMemo(() => {
     if (categoryFilter === 'all') return pois;
     if (categoryFilter === 'bookmarked') return pois.filter((p) => p.isBookmarked);
     return pois.filter((p) => p.category === categoryFilter);
   }, [pois, categoryFilter]);
+
+  const visibleAnchors = useMemo(() => {
+    if (!showMemoryAnchors) return [];
+    if (memoryCategoryFilter === 'all') return memoryAnchors;
+    return memoryAnchors.filter((a) => a.categoryId === memoryCategoryFilter);
+  }, [memoryAnchors, showMemoryAnchors, memoryCategoryFilter]);
 
   const plannedLine = useMemo<[number, number][]>(() => {
     if (!trip || !showPlannedTrack) return [];
@@ -183,18 +235,46 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints }) =>
     trip.days.forEach((day) => {
       day.items.forEach((item) => {
         const poi = poiMap.get(item.poiId);
-        if (poi) pts.push([poi.coords.lat, poi.coords.lng]);
+        if (poi) pts.push(toDisplayLatLng(poi.coords, usesGcj02));
       });
     });
     return pts;
-  }, [trip, pois, showPlannedTrack]);
+  }, [trip, pois, showPlannedTrack, usesGcj02]);
 
-  const realityLine = useMemo<[number, number][]>(() => {
-    if (!showRealityTrack) return [];
-    return [...footprints]
-      .sort((a, b) => a.timestamp - b.timestamp)
-      .map((f) => [f.coords.lat, f.coords.lng]);
-  }, [footprints, showRealityTrack]);
+  // 双模式真实足迹渲染：模式 A 贴合道路 polyline + 模式 B 直连/弧线
+  const realitySegments = useMemo(() => {
+    if (!showRealityTrack || footprints.length === 0) return [];
+    const sorted = [...footprints].sort((a, b) => a.timestamp - b.timestamp);
+    const segs: { id: string; points: [number, number][]; dashed?: boolean; color: string }[] = [];
+
+    sorted.forEach((fp, idx) => {
+      if (fp.routePolyline && fp.routePolyline.length >= 2) {
+        segs.push({
+          id: `road-${fp.id}`,
+          points: fp.routePolyline.map(([lat, lng]) => toDisplayLatLng({ lat, lng }, usesGcj02)),
+          color: '#059669',
+        });
+      } else if (idx > 0) {
+        const prev = sorted[idx - 1];
+        if (fp.connectionStyle === 'curved') {
+          const arc = buildCurvedArc(prev.coords, fp.coords).map(([lat, lng]) =>
+            toDisplayLatLng({ lat, lng }, usesGcj02)
+          );
+          segs.push({ id: `arc-${fp.id}`, points: arc, dashed: true, color: '#0d9488' });
+        } else {
+          segs.push({
+            id: `str-${fp.id}`,
+            points: [
+              toDisplayLatLng(prev.coords, usesGcj02),
+              toDisplayLatLng(fp.coords, usesGcj02),
+            ],
+            color: '#10b981',
+          });
+        }
+      }
+    });
+    return segs;
+  }, [footprints, showRealityTrack, usesGcj02]);
 
   const handleLocateMe = () => {
     setTrackingGps(true);
@@ -209,6 +289,9 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints }) =>
         if (pos.coords.heading !== null && !Number.isNaN(pos.coords.heading)) {
           setUserHeading(pos.coords.heading);
         }
+        if (isInsideChinaMainland(pt.lat, pt.lng) && mapLayer === 'standard') {
+          setMapLayer('china_gaode');
+        }
         flyTo(pt, 16);
       },
       () => {
@@ -220,23 +303,26 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints }) =>
     );
   };
 
-  const layerCfg = TILE_CONFIG[mapLayer];
   const currentNavStep = activeNavigation?.option.turnSteps?.[activeNavigation.currentStepIndex];
 
   return (
-    <div className="relative w-full h-full">
+    <div className={`relative w-full h-full ${pickingMemoryLocation ? 'cursor-crosshair' : ''}`}>
       <MapContainer
-        center={[mapCamera.center.lat, mapCamera.center.lng]}
+        center={toDisplayLatLng(mapCamera.center, usesGcj02)}
         zoom={mapCamera.zoom}
         zoomControl={false}
-        className="w-full h-full z-0"
+        className={`w-full h-full z-0 ${layerCfg.muted ? 'wayfarer-muted-tiles' : ''}`}
       >
         <TileLayer
           key={`base-${mapLayer}`}
           url={layerCfg.url}
+          subdomains={layerCfg.subdomains ?? 'abc'}
           attribution={layerCfg.attribution}
           detectRetina={true}
           maxZoom={19}
+          eventHandlers={{
+            tileerror: handleTileError,
+          }}
         />
         {layerCfg.labelUrl && (
           <TileLayer
@@ -246,7 +332,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints }) =>
             maxZoom={19}
           />
         )}
-        <CameraController />
+        <MapInteractionBridge usesGcj02={usesGcj02} />
 
         {!activeNavigation && plannedLine.length >= 2 && (
           <Polyline
@@ -255,132 +341,243 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints }) =>
           />
         )}
 
-        {!activeNavigation && realityLine.length >= 2 && (
-          <Polyline
-            positions={realityLine}
-            pathOptions={{ color: '#10b981', weight: 4, opacity: 0.92 }}
-          />
-        )}
+        {!activeNavigation &&
+          realitySegments.map((seg) => (
+            <Polyline
+              key={seg.id}
+              positions={seg.points}
+              pathOptions={{
+                color: seg.color,
+                weight: 4,
+                opacity: 0.9,
+                dashArray: seg.dashed ? '6 6' : undefined,
+              }}
+            />
+          ))}
 
         {activeRouteOverlay && activeRouteOverlay.polyline.length >= 2 && (
           <Polyline
-            positions={activeRouteOverlay.polyline}
-            pathOptions={{ color: activeRouteOverlay.color, weight: 6, opacity: 0.95 }}
+            positions={activeRouteOverlay.polyline.map(([lat, lng]) =>
+              toDisplayLatLng({ lat, lng }, usesGcj02)
+            )}
+            pathOptions={{
+              color: activeRouteOverlay.color,
+              weight: 6,
+              opacity: 0.95,
+              lineCap: 'round',
+              lineJoin: 'round',
+            }}
           />
         )}
 
         {visiblePois.map((poi) => (
           <Marker
             key={poi.id}
-            position={[poi.coords.lat, poi.coords.lng]}
+            position={toDisplayLatLng(poi.coords, usesGcj02)}
             icon={createPoiIcon(poi.category, selectedPoiId === poi.id, poi.isBookmarked)}
             eventHandlers={{
               click: () => {
-                if (activeNavigation) return;
                 setSelectedPoiId(poi.id);
-                setActiveTab('explore', true);
                 flyTo(poi.coords, 15);
               },
             }}
           >
             <Popup>
-              <div className="text-xs font-semibold text-slate-900">{poi.name.zh}</div>
-              <div className="text-[11px] text-slate-500">{poi.name.en}</div>
+              <div className="min-w-[140px]">
+                <div className="font-bold text-slate-900 text-xs">{poi.name.zh}</div>
+                <div className="text-[11px] text-slate-500">{poi.name.en}</div>
+                <div className="text-[11px] text-indigo-600 font-medium mt-1">
+                  {poi.ratings[0]?.label ?? poi.openingHoursText}
+                </div>
+              </div>
             </Popup>
           </Marker>
         ))}
 
-        {currentNavStep && (
-          <Marker
-            position={currentNavStep.location}
-            icon={L.divIcon({
-              className: 'wayfarer-marker-wrapper',
-              iconSize: [26, 26],
-              iconAnchor: [13, 13],
-              html: `<div style="width:26px;height:26px;border-radius:9999px;background:#10b981;border:3px solid #ffffff;box-shadow:0 3px 10px rgba(16,185,129,0.5);display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:800;">➤</div>`,
-            })}
-          />
-        )}
+        {/* 回忆锚点图层 */}
+        {!activeNavigation &&
+          visibleAnchors.map((a) => (
+            <Marker
+              key={a.id}
+              position={toDisplayLatLng(a.coords, usesGcj02)}
+              icon={createMemoryAnchorIcon(a.color, a.emoji)}
+              eventHandlers={{
+                click: () => {
+                  setMapPanelMode('memories', true);
+                },
+              }}
+            >
+              <Popup>
+                <div className="min-w-[150px] space-y-1">
+                  <div className="text-[10px] font-bold" style={{ color: a.color }}>
+                    {a.emoji} {a.categoryLabel} · {a.date}
+                  </div>
+                  <div className="font-bold text-slate-900 text-xs">{a.title}</div>
+                  {a.comment && <div className="text-[11px] text-slate-600">{a.comment}</div>}
+                </div>
+              </Popup>
+            </Marker>
+          ))}
 
         {userLocation && (
           <Marker
-            position={[userLocation.lat, userLocation.lng]}
+            position={toDisplayLatLng(userLocation, usesGcj02)}
             icon={createUserLocationIcon(userHeading)}
+          >
+            <Popup>
+              <div className="text-xs font-bold text-blue-700">我的实时位置（GPS）</div>
+              <div className="text-[10px] text-slate-500 font-mono">
+                WGS-84: {userLocation.lat.toFixed(5)}, {userLocation.lng.toFixed(5)}
+              </div>
+            </Popup>
+          </Marker>
+        )}
+
+        {activeNavigation && currentNavStep && (
+          <Marker
+            position={toDisplayLatLng(
+              { lat: currentNavStep.location[0], lng: currentNavStep.location[1] },
+              usesGcj02
+            )}
+            icon={L.divIcon({
+              className: 'wayfarer-marker-wrapper',
+              iconSize: [24, 24],
+              iconAnchor: [12, 12],
+              html: `<div style="width:24px;height:24px;border-radius:9999px;background:#f59e0b;border:3px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.35);"></div>`,
+            })}
           />
         )}
       </MapContainer>
 
-      {!activeNavigation && activeRouteOverlay && (
-        <div className="absolute left-3 top-28 z-[500] glass-pill text-slate-900 text-xs font-semibold px-3.5 py-1.5 rounded-full flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: activeRouteOverlay.color }} />
-          <span className="max-w-[200px] truncate">{activeRouteOverlay.label}</span>
+      {/* 底图降级或中国大陆坐标系切换提示 */}
+      {fallbackNotice && (
+        <div className="absolute top-[112px] left-1/2 -translate-x-1/2 z-[520] px-3 py-1.5 rounded-full bg-slate-900/90 text-white text-[11px] font-semibold shadow-lg">
+          {fallbackNotice}
         </div>
       )}
 
-      {/* 右侧垂直快捷毛玻璃工具组（图层、实时定位、导航） */}
-      <div
-        className={`absolute right-3 z-[500] glass-panel rounded-2xl p-1 flex flex-col gap-1 transition-all ${
-          activeNavigation ? 'top-36' : 'top-28'
-        }`}
-      >
-        <div className="relative">
-          <button
-            onClick={() => setLayerMenuOpen((v) => !v)}
-            className="w-10 h-10 rounded-xl hover:bg-slate-900/5 flex items-center justify-center text-slate-700 active:scale-95 transition"
-            aria-label="切换底图"
-            title="切换高清底图"
-          >
-            <Layers className="w-[18px] h-[18px]" />
-          </button>
-          {layerMenuOpen && (
-            <div className="absolute right-12 top-0 glass-panel rounded-2xl p-1.5 flex gap-1">
-              {(Object.keys(TILE_CONFIG) as MapLayerStyle[]).map((style) => (
-                <button
-                  key={style}
-                  onClick={() => {
-                    setMapLayer(style);
-                    setLayerMenuOpen(false);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
-                    mapLayer === style
-                      ? 'bg-zinc-900 text-white'
-                      : 'text-slate-700 hover:bg-slate-900/5'
-                  }`}
-                >
-                  {TILE_CONFIG[style].label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="h-[1px] bg-slate-200/70 mx-2" />
-
+      {!activeNavigation && inChinaMainland && mapLayer !== 'china_gaode' && !fallbackNotice && (
         <button
-          onClick={handleLocateMe}
-          className={`w-10 h-10 rounded-xl flex items-center justify-center active:scale-95 transition ${
-            isTrackingGps ? 'bg-blue-600 text-white shadow-sm' : 'text-blue-600 hover:bg-slate-900/5'
-          }`}
-          aria-label="回到我的位置"
-          title={isTrackingGps ? 'GPS 实时追踪中（点击居中）' : '回到我的位置'}
+          type="button"
+          onClick={() => setMapLayer('china_gaode')}
+          className="absolute top-[112px] left-1/2 -translate-x-1/2 z-[510] px-3 py-1.5 rounded-full glass-pill text-[11px] font-bold text-blue-700 hover:bg-white transition"
         >
-          <LocateFixed className="w-[18px] h-[18px]" />
+          检测到中国大陆区域 · 一键切为高清纠偏底图
         </button>
+      )}
 
-        {!activeNavigation && (
-          <>
-            <div className="h-[1px] bg-slate-200/70 mx-2" />
+      {pickingMemoryLocation && (
+        <div className="absolute top-[112px] left-1/2 -translate-x-1/2 z-[530] px-3.5 py-2 rounded-full bg-rose-600 text-white text-xs font-bold shadow-lg flex items-center gap-2">
+          <span>轻点地图任意位置钉下回忆锚点</span>
+        </div>
+      )}
+
+      {/* 右侧垂直极简毛玻璃快捷工具组（所有点击区 >= 44px） */}
+      {!activeNavigation && (
+        <div className="absolute right-3 top-[132px] z-[460] flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={handleLocateMe}
+            className={`w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl glass-pill flex items-center justify-center transition active:scale-95 ${
+              isTrackingGps ? 'text-blue-600 ring-2 ring-blue-500/40' : 'text-slate-700 hover:text-blue-600'
+            }`}
+            title="回到我的实时 GPS 位置"
+            aria-label="定位"
+          >
+            <LocateFixed className="w-[19px] h-[19px]" />
+          </button>
+
+          <div className="relative">
             <button
-              onClick={() => setActiveTab('routing', true)}
-              className="w-10 h-10 rounded-xl hover:bg-slate-900/5 flex items-center justify-center text-slate-700 active:scale-95 transition"
-              aria-label="全交通路线规划"
-              title="路线规划与导航"
+              type="button"
+              onClick={() => setLayerMenuOpen((v) => !v)}
+              className={`w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl glass-pill flex items-center justify-center transition active:scale-95 ${
+                layerMenuOpen ? 'text-blue-600 ring-2 ring-blue-500/40' : 'text-slate-700 hover:text-blue-600'
+              }`}
+              title="切换高清底图图层"
+              aria-label="图层"
             >
-              <Navigation className="w-[18px] h-[18px]" />
+              <Layers className="w-[19px] h-[19px]" />
             </button>
-          </>
-        )}
-      </div>
+            {layerMenuOpen && (
+              <div className="absolute right-13 top-0 glass-panel rounded-2xl p-1.5 flex flex-col gap-1 min-w-[126px]">
+                {(['standard', 'china_gaode', 'terrain', 'satellite', 'dark'] as MapLayerStyle[]).map((styleKey) => (
+                  <button
+                    key={styleKey}
+                    type="button"
+                    onClick={() => {
+                      tileErrCountRef.current = 0;
+                      setMapLayer(styleKey);
+                      setLayerMenuOpen(false);
+                    }}
+                    className={`px-3 py-2 rounded-xl text-xs font-semibold text-left transition ${
+                      mapLayer === styleKey
+                        ? 'bg-zinc-900 text-white'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {TILE_LAYERS[styleKey].label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMapPanelMode('route', true)}
+            className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl glass-pill flex items-center justify-center text-slate-700 hover:text-blue-600 transition active:scale-95"
+            title="地图内置路线规划与逐向导航"
+            aria-label="路线与导航"
+          >
+            <Navigation className="w-[19px] h-[19px]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMapPanelMode('memories', true)}
+            className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl glass-pill flex items-center justify-center text-rose-600 hover:bg-rose-50 transition active:scale-95"
+            title="回忆锚点图层管理"
+            aria-label="回忆锚点"
+          >
+            <Sparkles className="w-[19px] h-[19px]" />
+          </button>
+
+          {/* 可折叠地图图例 */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setLegendOpen((v) => !v)}
+              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl glass-pill flex items-center justify-center text-slate-600 hover:text-slate-900 transition active:scale-95"
+              title="地图图例"
+              aria-label="图例"
+            >
+              {legendOpen ? <X className="w-4 h-4" /> : <Info className="w-4 h-4" />}
+            </button>
+            {legendOpen && (
+              <div className="absolute right-13 bottom-0 glass-panel rounded-2xl p-3 min-w-[168px] space-y-2 text-[11px] text-slate-700">
+                <div className="font-bold text-slate-900">地图图例</div>
+                <div className="flex items-center gap-2">
+                  <span className="w-5 border-t-2 border-dashed border-blue-600" />
+                  <span>计划行程动线</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-5 border-t-[3px] border-emerald-600" />
+                  <span>真实足迹（贴路/直连）</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-5 border-t-2 border-dashed border-teal-600" />
+                  <span>特色交通（弧线连接）</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-sm rotate-45 bg-rose-500 inline-block ml-1" />
+                  <span>回忆锚点</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

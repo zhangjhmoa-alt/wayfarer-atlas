@@ -955,7 +955,7 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
                       <button
                         onClick={() => {
                           setSelectedPoiId(h.id);
-                          setActiveTab('explore');
+                          setActiveTab('map', true);
                           flyTo(h.coords, 15);
                         }}
                         className="min-w-0 text-left flex-1"
@@ -1085,7 +1085,7 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
                       onToggleRainyBackup={handleToggleRainyBackup}
                       onSelectPoi={(p) => {
                         setSelectedPoiId(p.id);
-                        setActiveTab('explore');
+                        setActiveTab('map', true);
                         flyTo(p.coords, 15);
                       }}
                       onOpenRoute={openRouteBetween}

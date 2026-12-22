@@ -279,6 +279,8 @@ export interface FootprintRecord {
   quickTags: string[];
   comment: string;
   mediaIds: string[];
+  connectionStyle?: 'road' | 'straight' | 'curved';
+  routePolyline?: [number, number][];
 }
 
 export interface MediaAsset {
@@ -347,8 +349,31 @@ export interface CitySurvivalCard {
   bilingualCards: BilingualCard[];
 }
 
-export type MapLayerStyle = 'standard' | 'satellite' | 'terrain' | 'dark';
-export type AppTab = 'explore' | 'planner' | 'routing' | 'footprint' | 'toolkit';
+export type MapLayerStyle = 'standard' | 'china_gaode' | 'satellite' | 'terrain' | 'dark';
+export type AppTab = 'map' | 'trips' | 'toolbox';
+export type MapPanelMode = 'browse' | 'poi' | 'route' | 'memories';
+
+export interface MemoryCategoryPreset {
+  id: string;
+  label: string;
+  color: string;
+  emoji: string;
+}
+
+export interface MemoryAnchor {
+  id: string;
+  tripId?: string;
+  title: string;
+  comment: string;
+  coords: GeoPoint;
+  categoryId: string;
+  categoryLabel: string;
+  color: string;
+  emoji: string;
+  date: string;
+  mediaIds: string[];
+  createdAt: number;
+}
 
 export interface TurnStep {
   instruction: string;

@@ -9,6 +9,7 @@ import type {
   OfflineTicket,
   PackingItem,
   CitySurvivalCard,
+  MemoryAnchor,
 } from '../types';
 import {
   SEED_POIS,
@@ -29,6 +30,7 @@ export class WayfarerDB extends Dexie {
   tickets!: Table<OfflineTicket, string>;
   packingItems!: Table<PackingItem, string>;
   survivalCards!: Table<CitySurvivalCard, string>;
+  memoryAnchors!: Table<MemoryAnchor, string>;
 
   constructor() {
     super('WayfarerAtlasDB');
@@ -41,6 +43,17 @@ export class WayfarerDB extends Dexie {
       tickets: 'id, tripId, type, validDate',
       packingItems: 'id, tripId, group, checked',
       survivalCards: 'id, city, country',
+    });
+    this.version(2).stores({
+      trips: 'id, updatedAt, startDate',
+      pois: 'id, city, category, isBookmarked, [city+category]',
+      footprints: 'id, tripId, dayIndex, timestamp, [tripId+dayIndex]',
+      mediaAssets: 'id, footprintId, kind, createdAt',
+      expenses: 'id, tripId, category, date, footprintId',
+      tickets: 'id, tripId, type, validDate',
+      packingItems: 'id, tripId, group, checked',
+      survivalCards: 'id, city, country',
+      memoryAnchors: 'id, tripId, categoryId, createdAt',
     });
   }
 }

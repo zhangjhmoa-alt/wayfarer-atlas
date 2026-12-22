@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { POI, TransitOption, TransportMode, Trip } from '../../types';
 import { MY_LOCATION_POI_ID, useAppStore } from '../../stores/useAppStore';
+import { db } from '../../db/schema';
 import { computeAllTransitOptions, evaluateIntercityEligibility } from '../../services/routeValidator';
 import { CredibilityBadge } from '../common/CredibilityBadge';
 import { getDefaultFutureDate } from '../../services/plannerEngine';
@@ -62,6 +63,8 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
     setTrackingGps,
     startNavigation,
     openExternalPreview,
+    activeTripId,
+    selectedDayIndex,
   } = useAppStore();
 
   const [options, setOptions] = useState<TransitOption[]>([]);
@@ -69,6 +72,7 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
   const [expandedStopsId, setExpandedStopsId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [subTab, setSubTab] = useState<'all8' | 'taxi' | 'intercity'>('all8');
+  const [importedOptId, setImportedOptId] = useState<string | null>(null);
 
   const myLocationPoi: POI | null = userLocation
     ? {
@@ -180,6 +184,44 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
       (ic.toCity.toLowerCase().includes(dc) || dc.includes(ic.toCity.toLowerCase()))
     );
   });
+
+  const handleImportRouteToFootprint = async (opt: TransitOption) => {
+    const fpId = `fp-route-${Date.now()}`;
+    await db.footprints.put({
+      id: fpId,
+      tripId: trip?.id ?? activeTripId,
+      dayIndex: selectedDayIndex,
+      title: `${origin.name.zh} → ${dest.name.zh}（${MODE_META[opt.mode].name}）`,
+      coords: dest.coords,
+      timestamp: Date.now(),
+      category: 'transit',
+      actualTransportMode: opt.mode,
+      actualSpend: opt.estimatedCost.amount > 0 ? opt.estimatedCost : undefined,
+      quickTags: ['地图路线一键导入', opt.credibility === 'live' ? '贴路轨迹' : '估算轨迹'],
+      comment: `${opt.modeLabel} · 约 ${opt.distanceKm} km / ${opt.durationMin} 分钟`,
+      mediaIds: [],
+      connectionStyle: 'road',
+      routePolyline: opt.polyline,
+    });
+    if (opt.estimatedCost.amount > 0) {
+      await db.expenses.put({
+        id: `exp-route-${Date.now()}`,
+        tripId: trip?.id ?? activeTripId,
+        footprintId: fpId,
+        date: new Date().toISOString().slice(0, 10),
+        title: `交通：${origin.name.zh} → ${dest.name.zh}`,
+        category: 'transit',
+        amount: opt.estimatedCost,
+        cnyEquivalent: Math.round(opt.estimatedCost.amount * jpyToCny),
+        splitCount: trip?.travelers ?? 1,
+        lockedRateToCny: jpyToCny,
+        rateSource: '统一汇率源',
+        rateLockedAt: new Date().toISOString().slice(0, 10),
+      });
+    }
+    setImportedOptId(opt.id);
+    setTimeout(() => setImportedOptId(null), 2500);
+  };
 
   return (
     <div className="space-y-4 pb-6">
@@ -429,7 +471,22 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
                           className="flex-1 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition"
                         >
                           <Play className="w-3.5 h-3.5 fill-current" />
-                          开始导航（逐向指引 + 语音播报）
+                          开始导航
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleImportRouteToFootprint(opt);
+                          }}
+                          className={`px-3 py-2.5 rounded-xl text-xs font-bold border flex items-center gap-1 shrink-0 transition ${
+                            importedOptId === opt.id
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                          }`}
+                          title="按当前贴合道路轨迹一键导入真实足迹"
+                        >
+                          <Footprints className="w-3.5 h-3.5" />
+                          {importedOptId === opt.id ? '已入足迹' : '导入足迹'}
                         </button>
                         {intercityCheck.eligible && (opt.mode === 'train_hsr' || opt.mode === 'special') && (
                           <button

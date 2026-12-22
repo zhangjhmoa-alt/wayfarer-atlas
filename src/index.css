@@ -96,3 +96,8 @@ body,
   background: transparent;
   border: none;
 }
+
+/* 克制降饱和底图，让路线轨迹与回忆锚点更清晰 */
+.wayfarer-muted-tiles .leaflet-tile-pane {
+  filter: saturate(0.76) contrast(0.96) brightness(1.02);
+}
