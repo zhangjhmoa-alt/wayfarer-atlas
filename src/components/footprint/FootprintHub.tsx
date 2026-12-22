@@ -15,6 +15,8 @@ import {
   ThumbsUp,
   Trash2,
   X,
+  Pencil,
+  Check,
 } from 'lucide-react';
 import { db } from '../../db/schema';
 import { saveMediaFiles } from '../../db/mediaStorage';
@@ -30,6 +32,7 @@ import type {
   ExpenseEntry,
   FootprintRecord,
   MediaAsset,
+  POI,
   TransportMode,
   Trip,
 } from '../../types';
@@ -97,6 +100,7 @@ const MediaThumbList: React.FC<MediaThumbListProps> = ({ mediaIds, onPreview }) 
 
 interface FootprintHubProps {
   trip?: Trip;
+  pois?: POI[];
   footprints: FootprintRecord[];
   expenses: ExpenseEntry[];
   ratesToCny: Record<CurrencyCode, number>;
@@ -105,6 +109,7 @@ interface FootprintHubProps {
 
 export const FootprintHub: React.FC<FootprintHubProps> = ({
   trip,
+  pois = [],
   footprints,
   expenses,
   ratesToCny,
@@ -123,6 +128,11 @@ export const FootprintHub: React.FC<FootprintHubProps> = ({
 
   const [subTab, setSubTab] = useState<'log' | 'ledger' | 'export'>('log');
   const [showForm, setShowForm] = useState(false);
+  const [editingFpId, setEditingFpId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDayIndex, setEditDayIndex] = useState(0);
+  const [editConnStyle, setEditConnStyle] = useState<'road' | 'straight' | 'curved'>('straight');
+  const [editComment, setEditComment] = useState('');
 
   // 打卡表单状态
   const [title, setTitle] = useState('');
@@ -170,6 +180,67 @@ export const FootprintHub: React.FC<FootprintHubProps> = ({
   if (!trip) return null;
 
   const sortedFootprints = [...footprints].sort((a, b) => b.timestamp - a.timestamp);
+  const poiMap = new Map(pois.map((p) => [p.id, p]));
+  const plannedStops = trip.days.flatMap((d) =>
+    d.items
+      .map((it) => ({
+        item: it,
+        dayIndex: d.dayIndex,
+        poi: poiMap.get(it.poiId),
+      }))
+      .filter((x): x is { item: typeof x.item; dayIndex: number; poi: POI } => Boolean(x.poi))
+  );
+  const visitedPlannedIds = new Set(
+    footprints.map((f) => f.plannedItemId).filter((id): id is string => Boolean(id))
+  );
+  const unvisitedPlanned = plannedStops.filter(
+    (ps) =>
+      !visitedPlannedIds.has(ps.item.id) &&
+      !footprints.some((f) => f.title.includes(ps.poi.name.zh))
+  );
+  const visitedCount = plannedStops.length - unvisitedPlanned.length;
+  const planCompletionPct = plannedStops.length
+    ? Math.round((visitedCount / plannedStops.length) * 100)
+    : 0;
+
+  const handleQuickCheckinPlanned = async (ps: { item: { id: string; customTitle?: string }; dayIndex: number; poi: POI }) => {
+    const fp: FootprintRecord = {
+      id: `fp-plan-${Date.now()}`,
+      tripId: trip.id,
+      dayIndex: ps.dayIndex,
+      plannedItemId: ps.item.id,
+      title: ps.item.customTitle || ps.poi.name.zh,
+      coords: ps.poi.coords,
+      timestamp: Date.now(),
+      category: ps.poi.category === 'food' ? 'food' : ps.poi.category === 'hotel' ? 'hotel' : ps.poi.category === 'shop' ? 'shopping' : 'ticket',
+      personalRating: 5,
+      verdict: 'red_list',
+      quickTags: ['计划打卡'],
+      comment: '从当前行程计划一键打卡转入真实足迹',
+      mediaIds: [],
+      connectionStyle: 'straight',
+    };
+    await db.footprints.put(fp);
+    flyTo(ps.poi.coords, 15);
+  };
+
+  const handleStartEditFootprint = (fp: FootprintRecord) => {
+    setEditingFpId(fp.id);
+    setEditTitle(fp.title);
+    setEditDayIndex(fp.dayIndex);
+    setEditConnStyle(fp.connectionStyle ?? (fp.routePolyline?.length ? 'road' : 'straight'));
+    setEditComment(fp.comment);
+  };
+
+  const handleSaveEditFootprint = async (fpId: string) => {
+    await db.footprints.update(fpId, {
+      title: editTitle.trim() || '未命名足迹',
+      dayIndex: editDayIndex,
+      connectionStyle: editConnStyle,
+      comment: editComment.trim(),
+    });
+    setEditingFpId(null);
+  };
 
   const handleLocateGps = () => {
     if (!navigator.geolocation) {
@@ -385,6 +456,38 @@ export const FootprintHub: React.FC<FootprintHubProps> = ({
       {/* ==================== Tab 1: 真实足迹录入与时间轴 ==================== */}
       {subTab === 'log' && (
         <div className="space-y-3">
+          {/* 计划路线 vs 真实足迹联动对比卡 */}
+          {plannedStops.length > 0 && (
+            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-800">
+                <span>计划 vs 真实进度：已打卡 {visitedCount} / {plannedStops.length} 站</span>
+                <span className="text-emerald-700">{planCompletionPct}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 transition-all"
+                  style={{ width: `${planCompletionPct}%` }}
+                />
+              </div>
+              {unvisitedPlanned.length > 0 && (
+                <div className="space-y-1 pt-0.5">
+                  <div className="text-[10px] text-slate-500">待打卡计划站点（点击一键转入真实足迹）：</div>
+                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    {unvisitedPlanned.slice(0, 6).map((ps) => (
+                      <button
+                        key={ps.item.id}
+                        type="button"
+                        onClick={() => handleQuickCheckinPlanned(ps)}
+                        className="px-2.5 py-1 rounded-xl bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-[11px] font-semibold text-slate-700 whitespace-nowrap shrink-0 transition"
+                      >
+                        + Day{ps.dayIndex + 1} {ps.item.customTitle || ps.poi.name.zh}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           {showForm && (
             <form
               onSubmit={handleSaveFootprint}
@@ -631,16 +734,94 @@ export const FootprintHub: React.FC<FootprintHubProps> = ({
                     </span>
                   )}
                   <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (editingFpId === fp.id) {
+                        setEditingFpId(null);
+                      } else {
+                        handleStartEditFootprint(fp);
+                      }
+                    }}
+                    className="p-1 text-slate-300 hover:text-indigo-600"
+                    title="编辑足迹"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       handleDeleteFootprint(fp);
                     }}
                     className="p-1 text-slate-300 hover:text-rose-500"
+                    title="删除足迹"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
+
+              {editingFpId === fp.id && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs"
+                >
+                  <input
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 font-semibold"
+                    placeholder="足迹标题"
+                  />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      value={editDayIndex}
+                      onChange={(e) => setEditDayIndex(Number(e.target.value))}
+                      className="px-2 py-1.5 rounded-lg bg-white border border-slate-200"
+                    >
+                      {trip.days.map((d) => (
+                        <option key={d.dayIndex} value={d.dayIndex}>
+                          Day {d.dayIndex + 1}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={editConnStyle}
+                      onChange={(e) =>
+                        setEditConnStyle(e.target.value as 'road' | 'straight' | 'curved')
+                      }
+                      className="px-2 py-1.5 rounded-lg bg-white border border-slate-200"
+                    >
+                      <option value="straight">直连轨迹</option>
+                      <option value="curved">弧线轨迹（船/航班）</option>
+                      <option value="road">贴路折线</option>
+                    </select>
+                  </div>
+                  <textarea
+                    value={editComment}
+                    onChange={(e) => setEditComment(e.target.value)}
+                    rows={2}
+                    placeholder="编辑体验短评..."
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200"
+                  />
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditingFpId(null)}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-600"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveEditFootprint(fp.id)}
+                      className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold flex items-center gap-1"
+                    >
+                      <Check className="w-3.5 h-3.5" /> 保存
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {fp.orderedDishes && fp.orderedDishes.length > 0 && (
                 <div className="text-[11px] text-orange-800 bg-orange-50 px-2.5 py-1 rounded-xl">

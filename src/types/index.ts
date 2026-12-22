@@ -230,11 +230,23 @@ export interface TripDay {
   items: ItineraryItem[];
 }
 
+export type TripPace = 'relaxed' | 'balanced' | 'packed';
+export type MobilityPreference =
+  | 'standard'
+  | 'less_walking'
+  | 'family_elderly'
+  | 'transit_first'
+  | 'taxi_first';
+export type TripsSubTab = 'planner' | 'footprint' | 'packing';
+
 export interface AIPlanPreferences {
   cities: { name: string; days: number }[];
   startDate: string;
   travelers: number;
   budgetStyle: 'value_with_must_haves' | 'budget' | 'comfort' | 'luxury';
+  budgetCapCny?: number;
+  pace?: TripPace;
+  mobility?: MobilityPreference;
   interests: string[];
   withLargeLuggage: boolean;
 }

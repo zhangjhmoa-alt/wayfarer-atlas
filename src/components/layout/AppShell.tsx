@@ -13,7 +13,6 @@ import {
   Navigation,
   Sparkles,
   BookOpen,
-  Footprints,
 } from 'lucide-react';
 import { db } from '../../db/schema';
 import { useAppStore } from '../../stores/useAppStore';
@@ -28,6 +27,8 @@ import { RouteComparePanel } from '../routing/RouteComparePanel';
 import { MemoryAnchorsPanel } from '../map/MemoryAnchorsPanel';
 import { ManualWorkbench } from '../planner/ManualWorkbench';
 import { AIPlannerModal } from '../planner/AIPlannerModal';
+import { TripArchiveHeader } from '../planner/TripArchiveHeader';
+import { TripPackingPanel } from '../planner/TripPackingPanel';
 import { FootprintHub } from '../footprint/FootprintHub';
 import { ToolkitHub } from '../toolkit/ToolkitHub';
 import { SettingsModal } from '../settings/SettingsModal';
@@ -58,7 +59,6 @@ export const AppShell: React.FC = () => {
     mapPanelMode,
     setMapPanelMode,
     tripsSubTab,
-    setTripsSubTab,
     activeTripId,
     selectedPoiId,
     setSelectedPoiId,
@@ -239,43 +239,32 @@ export const AppShell: React.FC = () => {
     if (activeTab === 'trips') {
       return (
         <div className="space-y-3">
-          {/* 行程档案内部子标签（阶段 3 将进一步整合行李清单三合一） */}
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-2xl pr-8">
-            <button
-              type="button"
-              onClick={() => setTripsSubTab('planner')}
-              className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition ${
-                tripsSubTab === 'planner' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'
-              }`}
-            >
-              <CalendarDays className="w-3.5 h-3.5" /> 行程规划
-            </button>
-            <button
-              type="button"
-              onClick={() => setTripsSubTab('footprint')}
-              className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition ${
-                tripsSubTab === 'footprint' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600'
-              }`}
-            >
-              <Footprints className="w-3.5 h-3.5" /> 真实足迹 ({footprints.length})
-            </button>
-          </div>
+          <TripArchiveHeader
+            trips={trips}
+            activeTrip={trip}
+            footprintCount={footprints.length}
+            packingItems={packingItems}
+          />
 
-          {tripsSubTab === 'planner' ? (
+          {tripsSubTab === 'planner' && (
             <ManualWorkbench
-              trips={trips}
               activeTrip={trip}
               pois={pois}
               onOpenAIPlanner={() => setAiModalOpen(true)}
             />
-          ) : (
+          )}
+          {tripsSubTab === 'footprint' && (
             <FootprintHub
               trip={trip}
+              pois={pois}
               footprints={footprints}
               expenses={expenses}
               ratesToCny={ratesToCny}
               fxSnapshot={fxSnapshot}
             />
+          )}
+          {tripsSubTab === 'packing' && (
+            <TripPackingPanel trip={trip} packingItems={packingItems} />
           )}
         </div>
       );
@@ -286,7 +275,6 @@ export const AppShell: React.FC = () => {
         trip={trip}
         trips={trips}
         tickets={tickets}
-        packingItems={packingItems}
         survivalCards={survivalCards}
       />
     );
@@ -430,7 +418,12 @@ export const AppShell: React.FC = () => {
       )}
 
       {aiModalOpen && (
-        <AIPlannerModal existingPois={pois} onClose={() => setAiModalOpen(false)} />
+        <AIPlannerModal
+          existingPois={pois}
+          activeTrip={trip}
+          jpyToCny={jpyToCny}
+          onClose={() => setAiModalOpen(false)}
+        />
       )}
 
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}

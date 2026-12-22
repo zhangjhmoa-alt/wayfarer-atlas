@@ -246,6 +246,139 @@ export function optimizeDayItemsOrder(items: ItineraryItem[], poiMap: Map<string
   });
 }
 
+
+export function formatMinToClock(totalMin: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 55, Math.round(totalMin)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/** 一键自动顺延当日排期：消除时间重叠与过紧衔接，保持每站停留时长不变 */
+export function autoShiftDaySchedule(
+  items: ItineraryItem[],
+  poiMap: Map<string, POI>
+): ItineraryItem[] {
+  if (items.length <= 1) {
+    return items.map((it, idx) => normalizeItineraryItem({ ...it, order: idx }));
+  }
+  const sorted = [...items].sort((a, b) => a.order - b.order);
+  const result: ItineraryItem[] = [];
+
+  for (let i = 0; i < sorted.length; i++) {
+    const cur = sorted[i];
+    const dur = calcDurationMinutes(cur.startTime, cur.endTime);
+    if (i === 0) {
+      result.push(normalizeItineraryItem({ ...cur, order: 0 }));
+      continue;
+    }
+    const prev = result[i - 1];
+    const prevEnd = parseClockToMin(prev.endTime);
+    const curStart = parseClockToMin(cur.startTime);
+    const p1 = poiMap.get(prev.poiId);
+    const p2 = poiMap.get(cur.poiId);
+    const km = p1 && p2 ? haversineKm(p1.coords, p2.coords) : 0;
+    const minBuffer = km >= 2.5 ? Math.round(km * 4 + 10) : 15;
+
+    if (curStart < prevEnd + minBuffer) {
+      const shiftedStart = Math.min(22 * 60, prevEnd + minBuffer);
+      const shiftedEnd = Math.min(23 * 60 + 45, shiftedStart + dur);
+      result.push(
+        normalizeItineraryItem({
+          ...cur,
+          order: i,
+          startTime: formatMinToClock(shiftedStart),
+          endTime: formatMinToClock(shiftedEnd),
+        })
+      );
+    } else {
+      result.push(normalizeItineraryItem({ ...cur, order: i }));
+    }
+  }
+  return result;
+}
+
+export interface TripBudgetEstimate {
+  totalCny: number;
+  hotelCny: number;
+  foodCny: number;
+  attractionCny: number;
+  transitCny: number;
+}
+
+/** 按当前汇率估算行程总花销（住宿 + 餐饮 + 门票 + 市内交通） */
+export function estimateTripBudgetCny(
+  trip: Trip,
+  allPois: POI[],
+  jpyToCny = 0.048
+): TripBudgetEstimate {
+  const poiMap = new Map(allPois.map((p) => [p.id, p]));
+  const travelers = Math.max(1, trip.travelers || 1);
+  const rooms = Math.max(1, Math.ceil(travelers / 2));
+
+  let hotelCny = 0;
+  let foodCny = 0;
+  let attractionCny = 0;
+  let transitCny = 0;
+
+  const toCny = (amount: number, currency?: string) => {
+    if (!currency || currency === 'CNY') return amount;
+    if (currency === 'JPY') return amount * jpyToCny;
+    if (currency === 'USD') return amount * 7.25;
+    if (currency === 'EUR') return amount * 7.85;
+    if (currency === 'KRW') return amount * 0.0053;
+    return amount * jpyToCny;
+  };
+
+  trip.days.forEach((day, idx) => {
+    // 住宿按前 N-1 晚估算（若仅 1 天则不计住宿或按 0 晚）
+    if (idx < Math.max(1, trip.days.length - 1)) {
+      const chosenHotelId =
+        trip.selectedCityHotels?.[day.city] ?? trip.cityHotelChoices?.[day.city]?.[0];
+      const hotelPoi = chosenHotelId ? poiMap.get(chosenHotelId) : undefined;
+      const quote = hotelPoi?.hotelInfo?.quotes?.[0]?.pricePerNight;
+      if (quote) {
+        hotelCny += toCny(quote.amount, quote.currency) * rooms;
+      } else {
+        hotelCny += 750 * rooms;
+      }
+    }
+
+    // 市内交通每日估算
+    transitCny += 65 * travelers;
+
+    day.items.forEach((item) => {
+      if (item.estimatedCostCny && item.estimatedCostCny > 0) {
+        foodCny += item.estimatedCostCny;
+        return;
+      }
+      const poi = poiMap.get(item.poiId);
+      if (!poi) return;
+      if (poi.category === 'food' && poi.foodInfo?.avgCostPerPerson) {
+        foodCny +=
+          toCny(poi.foodInfo.avgCostPerPerson.amount, poi.foodInfo.avgCostPerPerson.currency) *
+          travelers;
+      } else if (poi.category === 'attraction' && poi.attractionInfo?.ticketPrice) {
+        attractionCny +=
+          toCny(poi.attractionInfo.ticketPrice.amount, poi.attractionInfo.ticketPrice.currency) *
+          travelers;
+      }
+    });
+  });
+
+  const rHotel = Math.round(hotelCny);
+  const rFood = Math.round(foodCny);
+  const rAttr = Math.round(attractionCny);
+  const rTransit = Math.round(transitCny);
+  return {
+    totalCny: rHotel + rFood + rAttr + rTransit,
+    hotelCny: rHotel,
+    foodCny: rFood,
+    attractionCny: rAttr,
+    transitCny: rTransit,
+  };
+}
+
 export function estimateLegDistanceKm(a?: POI, b?: POI): number | null {
   if (!a || !b) return null;
   return Number(haversineKm(a.coords, b.coords).toFixed(1));
@@ -396,7 +529,8 @@ async function tryGenerateViaByokLlm(
   cfg: { provider: string; apiKey: string; model: string }
 ): Promise<GeneratedPlanOutput | null> {
   const citySummary = prefs.cities.map((c) => `${c.name}${c.days}天`).join(' → ');
-  const prompt = `你是资深双阶段旅行规划师。请为「${citySummary}」（${prefs.startDate}出发，${prefs.travelers}人，预算偏好：${prefs.budgetStyle}，兴趣：${prefs.interests.join('、')}）完成两阶段编排并输出严格 JSON（不要 markdown 代码块）：
+  const constraintText = [prefs.budgetCapCny ? `总预算上限约¥${prefs.budgetCapCny}` : '', prefs.pace ? `节奏:${prefs.pace}` : '', prefs.mobility ? `出行约束:${prefs.mobility}` : ''].filter(Boolean).join('，');
+  const prompt = `你是资深双阶段旅行规划师。请为「${citySummary}」（${prefs.startDate}出发，${prefs.travelers}人，预算偏好：${prefs.budgetStyle}${constraintText ? `，${constraintText}` : ''}，兴趣：${prefs.interests.join('、')}）完成两阶段编排并输出严格 JSON（不要 markdown 代码块）：
 1) 尽量覆盖每城核心必去地标，放不进正日程的优质景点放入 backupPoiIds；
 2) 每顿正餐提供 3 个可选餐厅 ID（alternativePoiIds）；
 3) 每座城市提供 3 个不同档次的可选酒店（category="hotel"）。
@@ -772,15 +906,36 @@ async function generateViaLocalSmartEngine(
     const hotels = cityPois.filter((p) => p.category === 'hotel');
 
     if (hotels.length > 0) {
-      cityHotelChoices[cityName] = hotels.slice(0, 3).map((h) => h.id);
-      selectedCityHotels[cityName] = hotels[0].id;
+      const sortedHotels = [...hotels].sort((a, b) => {
+        const pa = a.hotelInfo?.quotes[0]?.pricePerNight.amount ?? 18000;
+        const pb = b.hotelInfo?.quotes[0]?.pricePerNight.amount ?? 18000;
+        if (prefs.budgetStyle === 'luxury') return pb - pa;
+        if (prefs.budgetStyle === 'budget' || (prefs.budgetCapCny && prefs.budgetCapCny < 8000)) {
+          return pa - pb;
+        }
+        return 0;
+      });
+      cityHotelChoices[cityName] = sortedHotels.slice(0, 3).map((h) => h.id);
+      selectedCityHotels[cityName] = sortedHotels[0].id;
     }
 
     const foodOptionIds = foods.slice(0, 3).map((f) => f.id);
     const indoorBackup = cityPois.find((p) => p.category === 'shop' || p.category === 'food');
     const usedAttractionIds = new Set<string>();
 
-    // 阶段 2：按天编排（每日 2-3 个核心景点 + 午餐 3 选 + 晚餐 3 选）
+    // 阶段 2：按天编排（响应节奏 relaxed/balanced/packed 与体力约束）
+    const pace = prefs.pace ?? 'balanced';
+    const morningStart = pace === 'relaxed' ? '10:00' : pace === 'packed' ? '08:30' : '09:30';
+    const morningEnd = pace === 'relaxed' ? '11:45' : pace === 'packed' ? '11:15' : '11:45';
+    const mobilityHint =
+      prefs.mobility === 'less_walking'
+        ? ' · 少步行/无障碍友好，优先电梯出口'
+        : prefs.mobility === 'family_elderly'
+        ? ' · 亲子/老人友好，节奏舒缓'
+        : prefs.mobility === 'taxi_first'
+        ? ' · 建议点对点打车直达省力'
+        : '';
+
     let attrCursor = 0;
     for (let d = 0; d < citySpec.days; d++) {
       const rawItems: ItineraryItem[] = [];
@@ -792,12 +947,12 @@ async function generateViaLocalSmartEngine(
           id: `${tripId}-d${runningDayIndex}-i0`,
           dayIndex: runningDayIndex,
           order: 0,
-          startTime: '09:30',
-          endTime: '11:45',
-          durationMin: calcDurationMinutes('09:30', '11:45'),
+          startTime: morningStart,
+          endTime: morningEnd,
+          durationMin: calcDurationMinutes(morningStart, morningEnd),
           poiId: dayAttr1.id,
           rainyDayBackupPoiId: indoorBackup?.id,
-          note: '上午核心地标，避开正午高峰',
+          note: `上午核心地标，避开正午高峰${mobilityHint}`,
         });
       }
 
@@ -834,15 +989,36 @@ async function generateViaLocalSmartEngine(
         });
       }
 
+      if (pace === 'packed' && attractions.length >= 3) {
+        const dayAttr3 = attractions[attrCursor % attractions.length];
+        if (dayAttr3 && dayAttr3.id !== dayAttr1?.id && dayAttr3.id !== dayAttr2?.id) {
+          usedAttractionIds.add(dayAttr3.id);
+          attrCursor++;
+          rawItems.push({
+            id: `${tripId}-d${runningDayIndex}-i2b`,
+            dayIndex: runningDayIndex,
+            order: 3,
+            startTime: '17:45',
+            endTime: '18:45',
+            durationMin: calcDurationMinutes('17:45', '18:45'),
+            poiId: dayAttr3.id,
+            rainyDayBackupPoiId: indoorBackup?.id,
+            note: `特种兵加站：傍晚顺路打卡${mobilityHint}`,
+          });
+        }
+      }
+
       if (foods.length > 0) {
+        const dinnerStart = pace === 'packed' ? '19:15' : '18:30';
+        const dinnerEnd = pace === 'packed' ? '20:45' : '20:15';
         const dinnerPoi = foods[(d + 1) % foods.length];
         rawItems.push({
           id: `${tripId}-d${runningDayIndex}-dinner`,
           dayIndex: runningDayIndex,
-          order: 3,
-          startTime: '18:30',
-          endTime: '20:15',
-          durationMin: calcDurationMinutes('18:30', '20:15'),
+          order: rawItems.length,
+          startTime: dinnerStart,
+          endTime: dinnerEnd,
+          durationMin: calcDurationMinutes(dinnerStart, dinnerEnd),
           poiId: dinnerPoi.id,
           mealSlot: 'dinner',
           alternativePoiIds: foodOptionIds,

@@ -8,6 +8,8 @@ import type {
   MapPanelMode,
   PoiCategory,
   TransitOption,
+  Trip,
+  TripsSubTab,
 } from '../types';
 import { SEED_TRIP_ID } from '../db/seedKansai';
 
@@ -28,7 +30,7 @@ interface ActiveRouteOverlay {
 interface AppState {
   activeTab: AppTab;
   mapPanelMode: MapPanelMode;
-  tripsSubTab: 'planner' | 'footprint';
+  tripsSubTab: TripsSubTab;
   activeTripId: string;
   selectedPoiId: string | null;
   selectedDayIndex: number;
@@ -61,7 +63,22 @@ interface AppState {
 
   setActiveTab: (tab: AppTab, openPanel?: boolean) => void;
   setMapPanelMode: (mode: MapPanelMode, openPanel?: boolean) => void;
-  setTripsSubTab: (sub: 'planner' | 'footprint') => void;
+  setTripsSubTab: (sub: TripsSubTab) => void;
+  undoTripSnapshot: {
+    tripId: string;
+    previousTrip: Trip;
+    reason: string;
+    createdAt: number;
+  } | null;
+  setUndoTripSnapshot: (
+    snap: {
+      tripId: string;
+      previousTrip: Trip;
+      reason: string;
+      createdAt: number;
+    } | null
+  ) => void;
+  clearUndoTripSnapshot: () => void;
   setActiveTripId: (id: string) => void;
   setSelectedPoiId: (id: string | null) => void;
   setSelectedDayIndex: (day: number) => void;
@@ -138,6 +155,7 @@ export const useAppStore = create<AppState>((set) => ({
 
   activeNavigation: null,
   externalPreview: null,
+  undoTripSnapshot: null,
 
   setActiveTab: (activeTab, openPanel = true) =>
     set({
@@ -155,6 +173,8 @@ export const useAppStore = create<AppState>((set) => ({
       sheetSnap: openPanel ? 'half' : 'collapsed',
     }),
   setTripsSubTab: (tripsSubTab) => set({ tripsSubTab }),
+  setUndoTripSnapshot: (undoTripSnapshot) => set({ undoTripSnapshot }),
+  clearUndoTripSnapshot: () => set({ undoTripSnapshot: null }),
   setActiveTripId: (activeTripId) => set({ activeTripId }),
   setSelectedPoiId: (selectedPoiId) =>
     set((s) => ({
