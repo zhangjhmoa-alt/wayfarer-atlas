@@ -9,7 +9,6 @@ import {
   QrCode,
   ShieldAlert,
   ShieldCheck,
-  Trash2,
   Upload,
   Volume2,
   X,
@@ -17,6 +16,7 @@ import {
 import { db } from '../../db/schema';
 import { useAppStore } from '../../stores/useAppStore';
 import { CredibilityBadge } from '../common/CredibilityBadge';
+import { ContextSourceBanner } from '../common/ContextSourceBanner';
 import {
   MAINLAND_VISA_POLICIES,
   matchPolicyForTrip,
@@ -105,16 +105,21 @@ export const ToolkitHub: React.FC<ToolkitHubProps> = ({
   const [fullscreenImgUrl, setFullscreenImgUrl] = useState<string | null>(null);
 
   // 生存卡：按国家全模块联动（签证 + 紧急电话/使领馆/12308 + 支付/小费/交通 + 6场景双语TTS）
-  const [selectedPolicyId, setSelectedPolicyId] = useState<string>(() =>
-    matchPolicyForTrip(trip?.title ?? '日本').id
+  const tripPolicy = matchPolicyForTrip(
+    `${trip?.title ?? ''} ${trip?.days.map((d) => d.city).join(' ') ?? ''}`
   );
+  const [selectedPolicyId, setSelectedPolicyId] = useState<string>(() => tripPolicy.id);
+  const [isManualCountry, setIsManualCountry] = useState(false);
   const [activeScenario, setActiveScenario] = useState<SurvivalScenarioKey>('transit');
   const [fullscreenPhrase, setFullscreenPhrase] = useState<SurvivalPhrase | null>(null);
   const [speakingText, setSpeakingText] = useState<string | null>(null);
 
   useEffect(() => {
-    if (trip?.title) {
-      setSelectedPolicyId(matchPolicyForTrip(`${trip.title} ${trip.days[0]?.city ?? ''}`).id);
+    if (trip?.id) {
+      setSelectedPolicyId(
+        matchPolicyForTrip(`${trip.title} ${trip.days.map((d) => d.city).join(' ')}`).id
+      );
+      setIsManualCountry(false);
     }
   }, [trip?.id]);
 
@@ -181,7 +186,7 @@ export const ToolkitHub: React.FC<ToolkitHubProps> = ({
     <div className="space-y-4 pb-6">
       <div className="flex items-center justify-between gap-2 pr-8">
         <div>
-          <h2 className="text-base font-bold text-slate-900">离线工具箱</h2>
+          <h2 className="font-serif-cn text-lg font-bold text-[#1E3A4C]">离线工具箱</h2>
           <p className="text-[11px] text-slate-500">离线票夹、按国家全联动的生存卡与本地隐私备份中心</p>
         </div>
       </div>
@@ -220,6 +225,15 @@ export const ToolkitHub: React.FC<ToolkitHubProps> = ({
       {/* ==================== 1. 离线电子票夹 ==================== */}
       {subTab === 'tickets' && (
         <div className="space-y-3">
+          <ContextSourceBanner
+            compact
+            source="active_trip"
+            label={`离线票夹归属：${trip.title}`}
+            sublabel="仅存本机 IndexedDB"
+          />
+          <div className="rounded-xl border border-[#2E6F68]/20 bg-[#2E6F68]/8 px-3 py-2 text-xs text-[#1E3A4C] leading-relaxed">
+            隐私说明：所有机票、酒店确认码与二维码截图 100% 存储在您本机浏览器，断网可全屏亮码，绝不上传第三方服务器。
+          </div>
           {trips.length > 1 && (
             <select
               value={trip.id}
@@ -371,23 +385,49 @@ export const ToolkitHub: React.FC<ToolkitHubProps> = ({
         </div>
       )}
 
-      {/* ==================== 2. 生存卡（按国家全模块联动） ==================== */}
+      {/* ==================== 2. 生存卡（按国家严格锁定全模块联动） ==================== */}
       {subTab === 'survival' && (
-        <div className="space-y-3.5">
-          {/* 顶部国家总控选择器（切换后全模块同步更新） */}
-          <div className="p-3.5 rounded-2xl bg-gradient-to-br from-blue-50/90 to-indigo-50/70 border border-blue-200 space-y-3">
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
-                  <Globe2 className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>目的地国家 · 生存卡与签证联动</span>
+        <div className="space-y-3.5 min-w-0">
+          <ContextSourceBanner
+            source={isManualCountry ? 'manual_select' : 'active_trip'}
+            label={`${activePolicy.countryZh} (${activePolicy.countryEn}) · 生存卡已锁定该国`}
+            sublabel="2026-04 核验"
+            mismatchNotice={
+              activePolicy.id !== tripPolicy.id
+                ? `当前查看为「${activePolicy.countryZh}」，与活跃行程「${trip.title}」（${tripPolicy.countryZh}）不同。下方签证、紧急电话与双语卡均已严格锁定为${activePolicy.countryZh}。`
+                : undefined
+            }
+            onSyncAction={
+              activePolicy.id !== tripPolicy.id
+                ? () => {
+                    setSelectedPolicyId(tripPolicy.id);
+                    setIsManualCountry(false);
+                  }
+                : undefined
+            }
+            syncActionLabel={`切回 ${tripPolicy.countryZh}`}
+          />
+
+          {/* 顶部国家总控选择器（窄屏纵向排布，彻底杜绝 1024×710 竖排挤压） */}
+          <div className="p-4 rounded-2xl liquid-glass-card border border-[#1E3A4C]/15 space-y-3 min-w-0">
+            <div className="flex flex-col gap-2 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <div className="font-serif-cn text-[15px] font-bold text-[#1E3A4C] flex items-center gap-1.5 min-w-0">
+                  <Globe2 className="w-4 h-4 text-[#2E6F68] shrink-0" />
+                  <span className="truncate">{activePolicy.countryZh} · 签证与生存指南</span>
                 </div>
-                <CredibilityBadge level="estimated" source="公开领事政策" compact />
+                <CredibilityBadge level="official" sourceLabel="官方领事与移民局公开政策" updatedAt="2026-04" />
+              </div>
+              <div className="text-xs text-slate-500">
+                适用范围：中国大陆普通护照短期旅游 · 切换国家后，签证、紧急电话、使领馆与 6 大场景双语卡将 100% 同步锁定
               </div>
               <select
                 value={activePolicy.id}
-                onChange={(e) => setSelectedPolicyId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs font-bold text-slate-900 shadow-xs"
+                onChange={(e) => {
+                  setSelectedPolicyId(e.target.value);
+                  setIsManualCountry(true);
+                }}
+                className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#1E3A4C]/20 text-[13px] font-bold text-slate-900"
               >
                 {MAINLAND_VISA_POLICIES.map((p) => (
                   <option key={p.id} value={p.id}>

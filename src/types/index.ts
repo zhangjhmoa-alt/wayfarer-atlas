@@ -9,9 +9,27 @@ export interface MultiLangName {
   local?: string;
 }
 
-export type CurrencyCode = 'CNY' | 'JPY' | 'USD' | 'EUR' | 'GBP' | 'KRW' | 'THB' | 'HKD' | 'SGD';
+export type CurrencyCode =
+  | 'CNY'
+  | 'JPY'
+  | 'USD'
+  | 'EUR'
+  | 'GBP'
+  | 'KRW'
+  | 'THB'
+  | 'HKD'
+  | 'SGD'
+  | 'MYR';
 
-export type DataCredibility = 'live' | 'estimated' | 'demo';
+export type DataCredibility =
+  | 'official'
+  | 'live'
+  | 'estimated'
+  | 'user'
+  | 'demo'
+  | 'unverified';
+
+export type ContextSourceKind = 'active_trip' | 'map_viewport' | 'manual_select';
 
 export interface DataProvenance {
   credibility: DataCredibility;
@@ -217,6 +235,8 @@ export interface ItineraryItem {
   mealSlot?: MealSlot;
   alternativePoiIds?: string[];
   note?: string;
+  rationale?: string;
+  isLocked?: boolean;
   rainyDayBackupPoiId?: string;
   selectedTransitMode?: TransportMode;
   transitFromPrev?: TransitOption[];
@@ -406,6 +426,7 @@ export interface TransitStop {
 export interface TransitLineDetail {
   lineNameZh: string;
   lineNameEn: string;
+  lineColor?: string;
   trainNumber?: string;
   directionZh: string;
   directionEn: string;
@@ -413,6 +434,8 @@ export interface TransitLineDetail {
   alightStop: TransitStop;
   intermediateStops: TransitStop[];
   totalStops: number;
+  transferStation?: string;
+  headwayText?: string;
 }
 
 export interface ActiveNavigationState {

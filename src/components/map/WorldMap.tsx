@@ -3,7 +3,8 @@ import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap, useMapEvents 
 import L from 'leaflet';
 import { LocateFixed, Layers, Navigation, Sparkles, Info, X } from 'lucide-react';
 import type { FootprintRecord, MapLayerStyle, MemoryAnchor, POI, PoiCategory, Trip } from '../../types';
-import { useAppStore } from '../../stores/useAppStore';
+import { useAppStore, MY_LOCATION_POI_ID } from '../../stores/useAppStore';
+import { db } from '../../db/schema';
 import { useDeviceLayout } from '../../hooks/useDeviceLayout';
 import {
   TILE_LAYERS,
@@ -172,12 +173,70 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
     setTrackingGps,
     activeRouteOverlay,
     activeNavigation,
+    openRouteBetween,
+    routeOriginPoiId,
+    activeTripId,
+    selectedDayIndex,
   } = useAppStore();
 
   const [layerMenuOpen, setLayerMenuOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const tileErrCountRef = useRef(0);
+  const [popupDayIdx, setPopupDayIdx] = useState(0);
+  const [popupFeedback, setPopupFeedback] = useState<string | null>(null);
+
+  const handlePopupAddToTrip = async (poi: POI) => {
+    if (!trip) return;
+    const safeDay = Math.min(Math.max(0, popupDayIdx), Math.max(0, trip.days.length - 1));
+    const updatedDays = trip.days.map((d, idx) => {
+      if (idx !== safeDay) return d;
+      const lastEnd = d.items[d.items.length - 1]?.endTime || '14:00';
+      const [h, m] = lastEnd.split(':').map(Number);
+      const startM = (h || 14) * 60 + (m || 0) + 30;
+      const endM = startM + (poi.attractionInfo?.suggestedDurationMin || 90);
+      const fmt = (mins: number) =>
+        `${String(Math.min(23, Math.floor(mins / 60))).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+      return {
+        ...d,
+        items: [
+          ...d.items,
+          {
+            id: `item-pop-${Date.now()}`,
+            dayIndex: idx,
+            order: d.items.length,
+            startTime: fmt(startM),
+            endTime: fmt(endM),
+            durationMin: poi.attractionInfo?.suggestedDurationMin || 90,
+            poiId: poi.id,
+            note: '从地图弹窗加入行程',
+          },
+        ],
+      };
+    });
+    await db.trips.update(trip.id, { days: updatedDays, updatedAt: Date.now() });
+    setPopupFeedback(`已加入 Day ${safeDay + 1}`);
+    setTimeout(() => setPopupFeedback(null), 2000);
+  };
+
+  const handlePopupImportFootprint = async (poi: POI, style: 'straight' | 'curved') => {
+    await db.footprints.put({
+      id: `fp-pop-${Date.now()}`,
+      tripId: activeTripId,
+      dayIndex: selectedDayIndex,
+      title: poi.name.zh,
+      coords: poi.coords,
+      timestamp: Date.now(),
+      category: poi.category === 'food' ? 'food' : poi.category === 'hotel' ? 'hotel' : 'ticket',
+      actualTransportMode: style === 'curved' ? 'special' : 'walk',
+      quickTags: [style === 'curved' ? '地图弧线足迹' : '地图直连足迹'],
+      comment: poi.address,
+      mediaIds: [],
+      connectionStyle: style,
+    });
+    setPopupFeedback('已记录足迹（不改动计划）');
+    setTimeout(() => setPopupFeedback(null), 2000);
+  };
 
   const layerCfg = TILE_LAYERS[mapLayer];
   const usesGcj02 = layerCfg.usesGcj02;
@@ -217,6 +276,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
   };
 
   const visiblePois = useMemo(() => {
+    if (categoryFilter === 'none') return [];
     if (categoryFilter === 'all') return pois;
     if (categoryFilter === 'bookmarked') return pois.filter((p) => p.isBookmarked);
     return pois.filter((p) => p.category === categoryFilter);
@@ -383,11 +443,72 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
             }}
           >
             <Popup>
-              <div className="min-w-[140px]">
-                <div className="font-bold text-slate-900 text-xs">{poi.name.zh}</div>
-                <div className="text-[11px] text-slate-500">{poi.name.en}</div>
-                <div className="text-[11px] text-indigo-600 font-medium mt-1">
-                  {poi.ratings[0]?.label ?? poi.openingHoursText}
+              <div className="min-w-[215px] space-y-2 p-0.5">
+                <div>
+                  <div className="font-bold text-slate-900 text-[13px] leading-snug">{poi.name.zh}</div>
+                  <div className="text-xs text-slate-500 truncate">{poi.name.en} · {poi.city}</div>
+                </div>
+                {popupFeedback && (
+                  <div className="text-xs font-semibold text-[#2E6F68] bg-[#2E6F68]/10 px-2 py-1 rounded-lg">
+                    {popupFeedback}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPoiId(poi.id)}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 text-xs font-semibold"
+                  >
+                    查看详情
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openRouteBetween(userLocation ? MY_LOCATION_POI_ID : routeOriginPoiId, poi.id)}
+                    className="px-2.5 py-1 rounded-lg bg-[#1E3A4C] text-white text-xs font-semibold"
+                  >
+                    去这里
+                  </button>
+                </div>
+                {trip && trip.days.length > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={popupDayIdx}
+                      onChange={(e) => setPopupDayIdx(Number(e.target.value))}
+                      className="px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700"
+                    >
+                      {trip.days.map((d, idx) => (
+                        <option key={d.dayIndex} value={idx}>
+                          Day {idx + 1}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => handlePopupAddToTrip(poi)}
+                      className="flex-1 px-2 py-1 rounded-lg bg-[#2E6F68] text-white text-xs font-semibold"
+                    >
+                      加入行程
+                    </button>
+                  </div>
+                )}
+                <div className="pt-1.5 border-t border-slate-200/70 space-y-1">
+                  <div className="text-[11px] text-slate-400">仅记录足迹，不改动原定计划</div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handlePopupImportFootprint(poi, 'straight')}
+                      className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-medium"
+                    >
+                      导入足迹(直连)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePopupImportFootprint(poi, 'curved')}
+                      className="px-2 py-0.5 rounded bg-teal-50 text-teal-800 text-[11px] font-medium"
+                    >
+                      弧线足迹
+                    </button>
+                  </div>
                 </div>
               </div>
             </Popup>
@@ -460,7 +581,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
         <button
           type="button"
           onClick={() => setMapLayer('china_gaode')}
-          className="absolute top-[112px] left-1/2 -translate-x-1/2 z-[510] px-3 py-1.5 rounded-full glass-pill text-[11px] font-bold text-blue-700 hover:bg-white transition"
+          className="absolute top-[112px] left-1/2 -translate-x-1/2 z-[510] px-3 py-1.5 rounded-full liquid-glass-pill text-[11px] font-bold text-blue-700 hover:bg-white transition"
         >
           检测到中国大陆区域 · 一键切为高清纠偏底图
         </button>
@@ -478,7 +599,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
           <button
             type="button"
             onClick={handleLocateMe}
-            className={`w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl glass-pill flex items-center justify-center transition active:scale-95 ${
+            className={`w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl liquid-glass-pill flex items-center justify-center transition active:scale-95 ${
               isTrackingGps ? 'text-blue-600 ring-2 ring-blue-500/40' : 'text-slate-700 hover:text-blue-600'
             }`}
             title="回到我的实时 GPS 位置"
@@ -491,7 +612,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
             <button
               type="button"
               onClick={() => setLayerMenuOpen((v) => !v)}
-              className={`w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl glass-pill flex items-center justify-center transition active:scale-95 ${
+              className={`w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl liquid-glass-pill flex items-center justify-center transition active:scale-95 ${
                 layerMenuOpen ? 'text-blue-600 ring-2 ring-blue-500/40' : 'text-slate-700 hover:text-blue-600'
               }`}
               title="切换高清底图图层"
@@ -500,7 +621,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
               <Layers className="w-[19px] h-[19px]" />
             </button>
             {layerMenuOpen && (
-              <div className="absolute right-13 top-0 glass-panel rounded-2xl p-1.5 flex flex-col gap-1 min-w-[126px]">
+              <div className="absolute right-13 top-0 liquid-glass rounded-2xl p-1.5 flex flex-col gap-1 min-w-[126px]">
                 {(['standard', 'china_gaode', 'terrain', 'satellite', 'dark'] as MapLayerStyle[]).map((styleKey) => (
                   <button
                     key={styleKey}
@@ -526,7 +647,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
           <button
             type="button"
             onClick={() => setMapPanelMode('route', true)}
-            className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl glass-pill flex items-center justify-center text-slate-700 hover:text-blue-600 transition active:scale-95"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl liquid-glass-pill flex items-center justify-center text-slate-700 hover:text-blue-600 transition active:scale-95"
             title="地图内置路线规划与逐向导航"
             aria-label="路线与导航"
           >
@@ -536,7 +657,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
           <button
             type="button"
             onClick={() => setMapPanelMode('memories', true)}
-            className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl glass-pill flex items-center justify-center text-rose-600 hover:bg-rose-50 transition active:scale-95"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl liquid-glass-pill flex items-center justify-center text-rose-600 hover:bg-rose-50 transition active:scale-95"
             title="回忆锚点图层管理"
             aria-label="回忆锚点"
           >
@@ -548,14 +669,14 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
             <button
               type="button"
               onClick={() => setLegendOpen((v) => !v)}
-              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl glass-pill flex items-center justify-center text-slate-600 hover:text-slate-900 transition active:scale-95"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl liquid-glass-pill flex items-center justify-center text-slate-600 hover:text-slate-900 transition active:scale-95"
               title="地图图例"
               aria-label="图例"
             >
               {legendOpen ? <X className="w-4 h-4" /> : <Info className="w-4 h-4" />}
             </button>
             {legendOpen && (
-              <div className="absolute right-13 bottom-0 glass-panel rounded-2xl p-3 min-w-[168px] space-y-2 text-[11px] text-slate-700">
+              <div className="absolute right-13 bottom-0 liquid-glass rounded-2xl p-3 min-w-[168px] space-y-2 text-[11px] text-slate-700">
                 <div className="font-bold text-slate-900">地图图例</div>
                 <div className="flex items-center gap-2">
                   <span className="w-5 border-t-2 border-dashed border-blue-600" />

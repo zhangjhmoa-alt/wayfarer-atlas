@@ -1,0 +1,80 @@
+import type { CityRailGraph } from './shanghaiGraph';
+
+export const KL_RAIL_GRAPH: CityRailGraph = {
+  cityKey: 'kuala_lumpur',
+  cityNameZh: '吉隆坡',
+  cityNameEn: 'Kuala Lumpur',
+  currency: 'MYR',
+  bounds: { minLat: 2.85, maxLat: 3.3, minLng: 101.55, maxLng: 101.85 },
+  fareFormula: (km) => {
+    if (km <= 3) return 2;
+    if (km <= 8) return 3;
+    if (km <= 15) return 4;
+    return 6;
+  },
+  fareNote: 'RapidKL 官方阶梯票价估算（支持 Touch ’n Go 卡或站内购 Token）',
+  stations: {
+    kl_sentral: { id: 'kl_sentral', nameZh: '吉隆坡中央车站 (KL Sentral)', nameEn: 'KL Sentral', lat: 3.1342, lng: 101.6861, lines: ['KJ', 'MR', 'KTM'], exitHint: '机场快线 KLIA Ekspres / LRT / KTM 总枢纽' },
+    kl_pasar_seni: { id: 'kl_pasar_seni', nameZh: '中央艺术坊站 (Pasar Seni)', nameEn: 'Pasar Seni', lat: 3.1425, lng: 101.6952, lines: ['KJ', 'KJG'], exitHint: '步行 4 分钟达茨厂街、鬼仔巷与中央艺术坊' },
+    kl_masjid_jamek: { id: 'kl_masjid_jamek', nameZh: '占美清真寺站 (Masjid Jamek)', nameEn: 'Masjid Jamek', lat: 3.1497, lng: 101.6961, lines: ['KJ'], exitHint: '步行 5 分钟达独立广场与苏丹阿都沙末大厦' },
+    kl_dang_wangi: { id: 'kl_dang_wangi', nameZh: '金马律站 (Dang Wangi)', nameEn: 'Dang Wangi', lat: 3.1567, lng: 101.7019, lines: ['KJ'], exitHint: '靠近吉隆坡塔北侧' },
+    kl_kampung_baru: { id: 'kl_kampung_baru', nameZh: '甘榜峇鲁站 (Kampung Baru)', nameEn: 'Kampung Baru', lat: 3.1613, lng: 101.7067, lines: ['KJ'], exitHint: '出站步行 2 分钟即达萨洛玛天桥' },
+    kl_klcc: { id: 'kl_klcc', nameZh: '双子塔站 (KLCC)', nameEn: 'KLCC', lat: 3.1590, lng: 101.7133, lines: ['KJ'], exitHint: '地下通道直连 Suria KLCC 商场与双子塔广场' },
+    kl_bukit_bintang: { id: 'kl_bukit_bintang', nameZh: '武吉免登站 (Bukit Bintang)', nameEn: 'Bukit Bintang', lat: 3.1466, lng: 101.7110, lines: ['KJG', 'MR'], exitHint: 'A/C 口达柏威年广场，F 口步行 3 分钟达阿罗街' },
+    kl_trx: { id: 'kl_trx', nameZh: '敦拉萨国际贸易中心站 (TRX)', nameEn: 'Tun Razak Exchange (TRX)', lat: 3.1426, lng: 101.7196, lines: ['KJG'], exitHint: '直连 The Exchange TRX 商场与空中花园' },
+    kl_merdeka: { id: 'kl_merdeka', nameZh: '默迪卡站 (Merdeka)', nameEn: 'Merdeka', lat: 3.1419, lng: 101.7017, lines: ['KJG'], exitHint: '茨厂街南口与默迪卡 118 附近' },
+    kl_raja_chulan: { id: 'kl_raja_chulan', nameZh: '拉惹朱兰站 (Raja Chulan)', nameEn: 'Raja Chulan', lat: 3.1508, lng: 101.7104, lines: ['MR'], exitHint: '步行 3 分钟达 EQ 酒店与 KLCC 空调天桥入口' },
+    kl_imbi: { id: 'kl_imbi', nameZh: '燕美站 (Imbi)', nameEn: 'Imbi', lat: 3.1427, lng: 101.7097, lines: ['MR'], exitHint: '步行约 6 分钟达新峰肉骨茶' },
+    kl_batu_caves: { id: 'kl_batu_caves', nameZh: '黑风洞站 (KTM Batu Caves)', nameEn: 'Batu Caves KTM', lat: 3.2377, lng: 101.6812, lines: ['KTM'], exitHint: '出站步行 3 分钟即见 272 级彩虹阶梯入口' },
+  },
+  lines: [
+    {
+      id: 'KJ',
+      nameZh: 'LRT 格拉那再也线 (Kelana Jaya Line)',
+      nameEn: 'RapidKL LRT Kelana Jaya Line',
+      color: '#E0115F',
+      stations: ['kl_sentral', 'kl_pasar_seni', 'kl_masjid_jamek', 'kl_dang_wangi', 'kl_kampung_baru', 'kl_klcc'],
+      avgMinPerStop: 3,
+      peakHeadwayMin: '3-4 分钟',
+      offPeakHeadwayMin: '5-7 分钟',
+      firstTrain: '06:00',
+      lastTrain: '23:30',
+    },
+    {
+      id: 'KJG',
+      nameZh: 'MRT 加影线 (Kajang Line)',
+      nameEn: 'RapidKL MRT Kajang Line',
+      color: '#007A3D',
+      stations: ['kl_pasar_seni', 'kl_merdeka', 'kl_bukit_bintang', 'kl_trx'],
+      avgMinPerStop: 3,
+      peakHeadwayMin: '4 分钟',
+      offPeakHeadwayMin: '6-8 分钟',
+      firstTrain: '06:00',
+      lastTrain: '23:30',
+    },
+    {
+      id: 'MR',
+      nameZh: '吉隆坡单轨 (KL Monorail)',
+      nameEn: 'KL Monorail',
+      color: '#84BD00',
+      stations: ['kl_sentral', 'kl_imbi', 'kl_bukit_bintang', 'kl_raja_chulan'],
+      avgMinPerStop: 4,
+      peakHeadwayMin: '5-7 分钟',
+      offPeakHeadwayMin: '8-10 分钟',
+      firstTrain: '06:00',
+      lastTrain: '23:30',
+    },
+    {
+      id: 'KTM',
+      nameZh: 'KTM 电动火车（黑风洞支线）',
+      nameEn: 'KTM Komuter (Batu Caves Line)',
+      color: '#1D4ED8',
+      stations: ['kl_sentral', 'kl_batu_caves'],
+      avgMinPerStop: 28,
+      peakHeadwayMin: '20-30 分钟',
+      offPeakHeadwayMin: '30-45 分钟',
+      firstTrain: '06:00',
+      lastTrain: '22:30',
+    },
+  ],
+};

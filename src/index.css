@@ -1,77 +1,114 @@
-@import 'leaflet/dist/leaflet.css';
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --sat: env(safe-area-inset-top, 0px);
-  --sab: env(safe-area-inset-bottom, 0px);
-  --sal: env(safe-area-inset-left, 0px);
-  --sar: env(safe-area-inset-right, 0px);
-  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --wa-paper: #F9F7F2;
+  --wa-paper-soft: #F3EFE6;
+  --wa-ink-teal: #1E3A4C;
+  --wa-cinnabar: #B83B32;
+  --wa-celadon: #2E6F68;
+  --wa-amber-warm: #B87B28;
+  --wa-hairline: rgba(30, 58, 76, 0.12);
 }
 
-html,
-body,
-#root {
-  height: 100%;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  overscroll-behavior: none;
-  -webkit-tap-highlight-color: transparent;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Inter', system-ui, sans-serif;
-}
-
-.safe-pt {
-  padding-top: max(12px, var(--sat));
-}
-
-.safe-pb {
-  padding-bottom: max(10px, var(--sab));
-}
-
-/* Apple Maps / Linear 级毛玻璃面板 */
-.glass-panel {
-  background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.14), 0 1px 2px rgba(15, 23, 42, 0.04);
-}
-
-.glass-pill {
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  border: 1px solid rgba(15, 23, 42, 0.07);
-  box-shadow: 0 4px 16px -4px rgba(15, 23, 42, 0.12);
-}
-
-.spring-transition {
-  transition: all 0.32s var(--ease-spring);
-}
-
-@keyframes pulse-ring {
-  0% {
-    transform: scale(0.9);
-    opacity: 0.75;
+@layer base {
+  html {
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+    background-color: var(--wa-paper);
   }
-  70% {
-    transform: scale(2.1);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(2.1);
-    opacity: 0;
+
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB",
+      "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+    font-size: 15px;
+    line-height: 1.55;
+    color: #16232c;
+    background-color: var(--wa-paper);
+    overscroll-behavior: none;
   }
 }
 
-.gps-pulse-ring {
-  animation: pulse-ring 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+/* 新中式标题衬线字体（离线优雅回退系统宋体） */
+.font-serif-cn {
+  font-family: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  letter-spacing: 0.02em;
 }
 
+/* 等宽数字，保证时刻、票价、汇率整齐对齐 */
+.tabular-nums-cn {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Apple Liquid Glass 材质规范 */
+.liquid-glass {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 253, 249, 0.82) 0%,
+    rgba(249, 247, 242, 0.72) 100%
+  );
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 10px 30px -12px rgba(22, 35, 44, 0.14),
+    0 2px 6px rgba(22, 35, 44, 0.05);
+}
+
+.liquid-glass-card {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(250, 248, 244, 0.86) 100%
+  );
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  border: 1px solid rgba(30, 58, 76, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 6px 20px -10px rgba(30, 58, 76, 0.12);
+}
+
+.liquid-glass-pill {
+  background: rgba(255, 253, 249, 0.84);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 6px 18px -8px rgba(30, 58, 76, 0.18);
+}
+
+.liquid-glass-dark {
+  background: linear-gradient(
+    135deg,
+    rgba(24, 45, 59, 0.88) 0%,
+    rgba(30, 58, 76, 0.82) 100%
+  );
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 12px 32px -10px rgba(15, 23, 42, 0.35);
+}
+
+/* 新中式温润宣纸底 */
+.bg-xuan-paper {
+  background-color: var(--wa-paper);
+}
+
+/* 移动端可触控热区辅助 */
+.touch-target {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* 隐藏横向滚动条 */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -80,24 +117,33 @@ body,
   scrollbar-width: none;
 }
 
+/* Leaflet 弹窗美化：液态玻璃卡片质感 */
+.leaflet-popup-content-wrapper {
+  border-radius: 18px !important;
+  padding: 2px !important;
+  background: rgba(255, 253, 249, 0.94) !important;
+  backdrop-filter: blur(20px) saturate(170%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(170%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.85) !important;
+  box-shadow: 0 14px 34px -10px rgba(30, 58, 76, 0.24) !important;
+}
+
+.leaflet-popup-tip {
+  background: rgba(255, 253, 249, 0.94) !important;
+}
+
 .leaflet-container {
-  font-family: inherit;
-  background: #f1f5f9;
+  font-family: inherit !important;
 }
 
-.leaflet-control-attribution {
-  font-size: 9px !important;
-  background: rgba(255, 255, 255, 0.65) !important;
-  backdrop-filter: blur(6px);
-  border-radius: 8px 0 0 0;
-}
-
-.wayfarer-marker-wrapper {
-  background: transparent;
-  border: none;
-}
-
-/* 克制降饱和底图，让路线轨迹与回忆锚点更清晰 */
-.wayfarer-muted-tiles .leaflet-tile-pane {
-  filter: saturate(0.76) contrast(0.96) brightness(1.02);
+/* 系统减弱动效兼容 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

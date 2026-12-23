@@ -133,6 +133,16 @@ export const PrivacyBackupPanel: React.FC<PrivacyBackupPanelProps> = ({ onOpenSe
           </div>
         </div>
 
+        <div className="rounded-xl bg-white border border-slate-200/80 p-3 space-y-1.5 text-xs">
+          <div className="font-bold text-[#1E3A4C]">离线可用清单（Offline Cache Manifest）</div>
+          <ul className="space-y-1 text-slate-600 leading-relaxed">
+            <li>✅ 离线可用：全部行程时间轴、上海/马来西亚/关西核验 POI 与轨交拓扑</li>
+            <li>✅ 离线可用：生存卡签证与紧急电话、6 场景双语语音、电子票夹与行李清单</li>
+            <li>✅ 离线可用：真实足迹记录、本地相册照片与上次缓存的汇率快照</li>
+            <li>⚠️ 需联网刷新：Open-Meteo 7 天天气、OSM 实时周边检索、新区域地图瓦片</li>
+          </ul>
+        </div>
+
         <button
           type="button"
           disabled={warming}
@@ -159,7 +169,7 @@ export const PrivacyBackupPanel: React.FC<PrivacyBackupPanelProps> = ({ onOpenSe
           )}
         </div>
         <p className="text-[11px] text-slate-500 leading-relaxed">
-          所有行程、足迹、照片、回忆锚点与 BYOK 密钥均 100% 存储在本机浏览器 IndexedDB / localStorage，不经过任何第三方中转服务器。
+          所有行程、离线票夹、真实足迹、GPS 定位记录、照片与 BYOK API 密钥均 100% 存储在您本机浏览器 IndexedDB / localStorage，零云端账号追踪，可随时一键导出或分模块彻底抹除。
         </p>
 
         {stats && (

@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Camera,
-  CheckCircle2,
   Download,
   FileText,
   Footprints,
@@ -15,8 +14,6 @@ import {
   ThumbsUp,
   Trash2,
   X,
-  Pencil,
-  Check,
 } from 'lucide-react';
 import { db } from '../../db/schema';
 import { saveMediaFiles } from '../../db/mediaStorage';

@@ -10,6 +10,7 @@ export interface CurrencyMeta {
 export const POPULAR_CURRENCIES: CurrencyMeta[] = [
   { code: 'CNY', nameZh: '人民币', symbol: '¥', flag: '🇨🇳' },
   { code: 'JPY', nameZh: '日元', symbol: '¥', flag: '🇯🇵' },
+  { code: 'MYR', nameZh: '马来西亚林吉特', symbol: 'RM', flag: '🇲🇾' },
   { code: 'USD', nameZh: '美元', symbol: '$', flag: '🇺🇸' },
   { code: 'EUR', nameZh: '欧元', symbol: '€', flag: '🇪🇺' },
   { code: 'GBP', nameZh: '英镑', symbol: '£', flag: '🇬🇧' },
@@ -21,7 +22,6 @@ export const POPULAR_CURRENCIES: CurrencyMeta[] = [
   { code: 'CAD', nameZh: '加元', symbol: 'C$', flag: '🇨🇦' },
   { code: 'CHF', nameZh: '瑞士法郎', symbol: 'CHF', flag: '🇨🇭' },
   { code: 'TWD', nameZh: '新台币', symbol: 'NT$', flag: '🇹🇼' },
-  { code: 'MYR', nameZh: '马来西亚林吉特', symbol: 'RM', flag: '🇲🇾' },
   { code: 'VND', nameZh: '越南盾', symbol: '₫', flag: '🇻🇳' },
   { code: 'NZD', nameZh: '新西兰元', symbol: 'NZ$', flag: '🇳🇿' },
   { code: 'MOP', nameZh: '澳门元', symbol: 'MOP$', flag: '🇲🇴' },
@@ -34,7 +34,6 @@ export const CURRENCY_META_MAP: Record<string, CurrencyMeta> = Object.fromEntrie
 const CACHE_KEY = 'wayfarer_fx_unified_v3';
 const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 小时
 
-// 仅作为离线/接口全部失败时的兜底参考（与 1 USD 基数严格自洽）
 const FALLBACK_RATES_FROM_USD: Record<string, number> = {
   USD: 1,
   CNY: 7.24,
@@ -46,7 +45,7 @@ const FALLBACK_RATES_FROM_USD: Record<string, number> = {
   THB: 34.4,
   SGD: 1.34,
   AUD: 1.54,
-  CAD: 1.40,
+  CAD: 1.4,
   CHF: 0.88,
   TWD: 32.4,
   MYR: 4.46,
@@ -76,6 +75,7 @@ const SUPPORTED_APP_CURRENCIES: CurrencyCode[] = [
   'THB',
   'HKD',
   'SGD',
+  'MYR',
 ];
 
 function deriveRatesToCny(ratesFromUsd: Record<string, number>): Record<CurrencyCode, number> {
@@ -284,6 +284,9 @@ export function convertToCny(
 }
 
 export function inferCurrencyByCountryOrCity(text: string): CurrencyCode {
+  if (/马来西亚|吉隆坡|槟城|马六甲|亚庇|沙巴|仙本那|兰卡威|malaysia|kuala lumpur|penang|melaka|malacca|kota kinabalu/i.test(text)) {
+    return 'MYR';
+  }
   if (/日本|大阪|京都|东京|奈良|札幌|冲绳|福冈|osaka|kyoto|tokyo|japan/i.test(text)) return 'JPY';
   if (/韩国|首尔|釜山|济州|seoul|korea/i.test(text)) return 'KRW';
   if (/泰国|曼谷|清迈|普吉|thailand|bangkok/i.test(text)) return 'THB';

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   DndContext,
   closestCenter,
@@ -34,6 +35,10 @@ import {
   BookmarkPlus,
   Undo2,
   Clock,
+  ChevronDown,
+  ChevronUp,
+  Pin,
+  Sun,
 } from 'lucide-react';
 import type { AIPlanPreferences, ItineraryItem, POI, TransportMode, Trip, TripDay } from '../../types';
 import { db } from '../../db/schema';
@@ -49,6 +54,7 @@ import {
   type DayScheduleConflict,
 } from '../../services/plannerEngine';
 import { CredibilityBadge } from '../common/CredibilityBadge';
+import { fetchOpenMeteoForecast, type DailyWeatherForecast } from '../../services/freeEnrichmentService';
 import { searchGlobalPlace, type GeocodeResult } from '../../services/freeApi';
 import {
   buildPoiFromNearbyFood,
@@ -77,6 +83,7 @@ interface SortableItemProps {
   currentDayIndex: number;
   currentCity: string;
   hasClosedConflict: boolean;
+  isRainyDay?: boolean;
   itemConflicts: DayScheduleConflict[];
   onSelectPoi: (poi: POI) => void;
   onOpenRoute: (originId: string, destId: string) => void;
@@ -98,6 +105,7 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
   currentDayIndex,
   currentCity,
   hasClosedConflict,
+  isRainyDay = false,
   itemConflicts,
   onSelectPoi,
   onOpenRoute,
@@ -112,6 +120,7 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
     id: item.id,
   });
 
+  const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(item.customTitle ?? poi.name.zh);
   const [startDraft, setStartDraft] = useState(item.startTime);
@@ -170,85 +179,143 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
   return (
     <div ref={setNodeRef} style={style} className="space-y-1">
       <div
-        className={`p-3 rounded-2xl bg-white border transition ${
+        className={`p-3.5 rounded-2xl liquid-glass-card border transition ${
           hasClosedConflict
-            ? 'border-rose-400 bg-rose-50/40'
+            ? 'border-[#B83B32]/60 bg-rose-50/50'
             : itemConflicts.length > 0
-            ? 'border-amber-400 bg-amber-50/35'
+            ? 'border-amber-400 bg-amber-50/40'
             : isDragging
-            ? 'border-indigo-500 shadow-lg'
-            : 'border-slate-200/90'
+            ? 'border-[#1E3A4C] shadow-xl'
+            : item.isLocked
+            ? 'border-[#2E6F68]/40'
+            : 'border-[#1E3A4C]/12'
         }`}
       >
         <div className="flex items-start gap-2">
           <button
             {...attributes}
             {...listeners}
-            className="p-1 text-slate-400 hover:text-indigo-600 cursor-grab active:cursor-grabbing touch-none mt-0.5"
+            className="p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-[#1E3A4C] cursor-grab active:cursor-grabbing touch-none"
             title="按住拖拽调整顺序"
           >
             <GripVertical className="w-4 h-4" />
           </button>
 
-          <div className="flex-1 min-w-0 space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[11px] font-mono font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded-lg shrink-0">
-                  {item.startTime}
-                  {item.endTime ? `-${item.endTime}` : ''}
-                </span>
-                <button
-                  onClick={() => onSelectPoi(poi)}
-                  className="text-xs font-bold text-slate-900 hover:text-indigo-600 truncate text-left"
-                >
+          <div className="flex-1 min-w-0 space-y-2">
+            {/* 默认折叠极简 4 要素行：时间+时长 / 17px加粗标题+状态标签 / 费用标签 / 展开按钮 */}
+            <div className="flex items-start justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="flex-1 min-w-0 text-left space-y-1"
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[13px] font-mono tabular-nums-cn font-bold text-[#1E3A4C] bg-[#1E3A4C]/10 px-2 py-0.5 rounded-lg shrink-0">
+                    {item.startTime}
+                    {item.endTime ? `–${item.endTime}` : ''} · {computedDurationMin}分
+                  </span>
+                  {item.isLocked && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#2E6F68]/12 text-[#2E6F68] text-xs font-semibold">
+                      已锁定
+                    </span>
+                  )}
+                  {poi.attractionInfo?.bookingDifficulty === 'must_book_weeks_ahead' && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#B83B32]/12 text-[#B83B32] text-xs font-semibold">
+                      需预约
+                    </span>
+                  )}
+                  {isRainyDay && backupPoiName && (
+                    <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-xs font-semibold">
+                      雨天预警
+                    </span>
+                  )}
+                  {item.estimatedCostCny !== undefined ? (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 text-xs font-semibold tabular-nums-cn">
+                      ¥{item.estimatedCostCny}
+                    </span>
+                  ) : poi.attractionInfo?.ticketPrice.amount === 0 ? (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
+                      免费
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="text-[17px] font-bold text-slate-900 leading-snug truncate">
                   {item.customTitle || poi.name.zh}
-                </button>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  onClick={handleToggleNearbyFood}
-                  className={`p-1 rounded-lg transition ${
-                    foodDrawerOpen ? 'bg-orange-100 text-orange-700' : 'text-slate-400 hover:text-orange-600'
-                  }`}
-                  title="查看此站附近美食推荐"
-                >
-                  <Utensils className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => setEditing((v) => !v)}
-                  className={`p-1 rounded-lg transition ${
-                    editing ? 'bg-indigo-100 text-indigo-700' : 'text-slate-400 hover:text-indigo-600'
-                  }`}
-                  title="全字段内联编辑"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => onDelete(item.id)}
-                  className="p-1 text-slate-300 hover:text-rose-500"
-                  title="移除节点"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl hover:bg-[#1E3A4C]/8 text-slate-500 flex items-center justify-center shrink-0"
+                aria-label={expanded ? '收起详情' : '展开详情'}
+              >
+                {expanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+              </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-              <span>{poi.openingHoursText}</span>
-              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-                停留 {computedDurationMin} 分钟
-              </span>
-              {item.estimatedCostCny !== undefined && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold">
-                  预算 ¥{item.estimatedCostCny}
-                </span>
-              )}
-              {poi.ratings[0] && (
-                <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium">
-                  {poi.ratings[0].label}
-                </span>
-              )}
-            </div>
+            <AnimatePresence initial={false}>
+              {(expanded || editing || foodDrawerOpen || hasClosedConflict || itemConflicts.length > 0) && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+                  className="overflow-hidden space-y-2 pt-1.5 border-t border-[#1E3A4C]/10"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-slate-600">
+                    <span className="truncate">{poi.openingHoursText}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onSelectPoi(poi)}
+                        className="px-2.5 py-1 rounded-lg bg-[#1E3A4C]/10 text-[#1E3A4C] text-xs font-semibold"
+                      >
+                        详情
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateItem(item.id, { isLocked: !item.isLocked })}
+                        className={`p-1.5 rounded-lg transition ${
+                          item.isLocked
+                            ? 'bg-[#2E6F68] text-white'
+                            : 'text-slate-500 hover:bg-slate-100'
+                        }`}
+                        title={item.isLocked ? '取消锁定' : '锁定为必去节点'}
+                      >
+                        <Pin className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleToggleNearbyFood}
+                        className={`p-1.5 rounded-lg transition ${
+                          foodDrawerOpen ? 'bg-orange-100 text-orange-700' : 'text-slate-500 hover:text-orange-600'
+                        }`}
+                        title="查看此站附近美食推荐"
+                      >
+                        <Utensils className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditing((v) => !v)}
+                        className={`p-1.5 rounded-lg transition ${
+                          editing ? 'bg-[#1E3A4C] text-white' : 'text-slate-500 hover:text-[#1E3A4C]'
+                        }`}
+                        title="全字段内联编辑"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDelete(item.id)}
+                        className="p-1.5 text-slate-400 hover:text-[#B83B32]"
+                        title="移除节点"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
 
             {/* 每餐 3 选快速切换器 */}
             {mealChoices.length > 1 && (
@@ -457,11 +524,14 @@ const SortableItineraryCard: React.FC<SortableItemProps> = ({
                 )}
               </div>
             )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
       </div>
 
-      {/* 两点间自动联动全交通路由卡片 */}
+      {/* 两点间自动联动全交通路由胶囊 */}
       {nextPoi && (
         <div className="pl-7 py-0.5 flex items-center">
           <button
@@ -768,6 +838,30 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
     setAddingMode(false);
   };
 
+  const [weatherByDate, setWeatherByDate] = useState<Record<string, DailyWeatherForecast>>({});
+  const firstDayCoords = useMemo(() => {
+    const firstPoiId = currentDay?.items[0]?.poiId;
+    return firstPoiId ? poiMap.get(firstPoiId)?.coords : undefined;
+  }, [currentDay?.items, poiMap]);
+
+  useEffect(() => {
+    if (!firstDayCoords) return;
+    let cancelled = false;
+    fetchOpenMeteoForecast(firstDayCoords).then((res) => {
+      if (cancelled || !res) return;
+      const map: Record<string, DailyWeatherForecast> = {};
+      res.days.forEach((d) => {
+        map[d.date] = d;
+      });
+      setWeatherByDate(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [firstDayCoords?.lat, firstDayCoords?.lng]);
+
+  const currentDayWeather = currentDay?.date ? weatherByDate[currentDay.date] : undefined;
+
   const currentCityHotels =
     (currentDay && activeTrip.cityHotelChoices?.[currentDay.city])
       ?.map((id) => poiMap.get(id))
@@ -830,6 +924,28 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
         <div className="px-3 py-2 rounded-2xl bg-violet-50/80 border border-violet-200/80 flex items-center justify-between gap-2 text-[11px] text-violet-900">
           <span>当前为预置示范行程（日期已动态生成为未来日期，可直接编辑或新建个人行程）</span>
           <CredibilityBadge level="demo" compact />
+        </div>
+      )}
+
+      {currentDayWeather && (
+        <div
+          className={`px-3.5 py-2 rounded-2xl border flex items-center justify-between gap-2 text-xs ${
+            currentDayWeather.isRainyRisk
+              ? 'bg-sky-50 border-sky-200 text-sky-900'
+              : 'bg-white/85 border-[#1E3A4C]/12 text-slate-700'
+          }`}
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            {currentDayWeather.isRainyRisk ? (
+              <CloudRain className="w-4 h-4 text-sky-600 shrink-0" />
+            ) : (
+              <Sun className="w-4 h-4 text-amber-500 shrink-0" />
+            )}
+            <span className="font-semibold truncate">
+              {currentDay?.date} {currentDayWeather.summaryZh} {currentDayWeather.tempMin}–{currentDayWeather.tempMax}°C · 降水概率 {currentDayWeather.precipProbMax}%
+            </span>
+          </div>
+          <CredibilityBadge level="live" sourceLabel="Open-Meteo" compact />
         </div>
       )}
 

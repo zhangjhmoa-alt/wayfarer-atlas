@@ -7,6 +7,7 @@ import type {
   TransitOption,
   TurnStep,
 } from '../types';
+import { findLayer1RailOption, fetchLayer2OverpassTransitStops } from './freeTransitService';
 
 export const INTERCITY_MIN_DISTANCE_KM = 35;
 
@@ -514,11 +515,15 @@ export async function computeAllTransitOptions(
   const nowStr = new Date().toTimeString().slice(0, 5);
   const googleTransitUrl = buildGoogleTransitUrl(origin.coords, dest.coords);
 
-  // 并行请求 OSRM 真实路网与逐向指引（steps=true）
-  const [driveOsrm, walkOsrm, bikeOsrm] = await Promise.all([
+  // Layer 1：内置核心城市（上海/吉隆坡/大阪/京都）真实轨交拓扑 Dijkstra 寻路
+  const layer1Subway = !isIntercity ? findLayer1RailOption(origin, dest, departureTime) : null;
+
+  // 并行请求 OSRM 真实路网与 Layer 2 Overpass 全球周边真实公交/轨交站点
+  const [driveOsrm, walkOsrm, bikeOsrm, layer2Stops] = await Promise.all([
     fetchOsrmProfile(origin.coords, dest.coords, 'driving'),
     straightKm <= 15 ? fetchOsrmProfile(origin.coords, dest.coords, 'foot') : Promise.resolve(null),
     straightKm <= 25 ? fetchOsrmProfile(origin.coords, dest.coords, 'cycling') : Promise.resolve(null),
+    !layer1Subway ? fetchLayer2OverpassTransitStops(origin.coords, dest.coords) : Promise.resolve(null),
   ]);
 
   const driveKm = driveOsrm?.distanceKm ?? roadKmEst;
@@ -536,6 +541,25 @@ export async function computeAllTransitOptions(
   const hsrFareJpy = isIntercity ? 1450 : 240;
 
   const lines = buildReferenceTransitDetails(origin, dest, isIntercity);
+  if (layer2Stops) {
+    if (layer2Stops.originStopName) {
+      lines.subway.boardStop = {
+        ...lines.subway.boardStop,
+        nameZh: layer2Stops.originStopName,
+        nameEn: layer2Stops.originStopName,
+      };
+    }
+    if (layer2Stops.destStopName) {
+      lines.subway.alightStop = {
+        ...lines.subway.alightStop,
+        nameZh: layer2Stops.destStopName,
+        nameEn: layer2Stops.destStopName,
+      };
+    }
+    if (layer2Stops.routeRefs.length > 0) {
+      lines.subway.lineNameZh = `周边实测公交/轨交（${layer2Stops.routeRefs.slice(0, 3).join(' / ')}路等）`;
+    }
+  }
   const driveTurns = driveOsrm?.turnSteps?.length
     ? driveOsrm.turnSteps
     : buildFallbackTurnSteps(origin, dest, driveKm, '行驶');
@@ -550,7 +574,7 @@ export async function computeAllTransitOptions(
     '纯静态前端未接入付费实时公交/GTFS 接口，此处展示基于真实地理坐标的参考线路与估算耗时/票价，请点击下方官方链接核对实时发车班次。';
 
   const rawOptions: Omit<TransitOption, 'warnings'>[] = [
-    {
+    ...(layer1Subway ? [layer1Subway] : [{
       id: 'opt-subway',
       mode: 'subway',
       modeLabel: `${lines.subway.lineNameZh}`,
@@ -567,8 +591,8 @@ export async function computeAllTransitOptions(
       minTransferBufferMin: isIntercity ? 6 : 8,
       polyline: driveOsrm?.polyline ?? interpolateLine(origin.coords, dest.coords, 0.004),
       lineDetail: lines.subway,
-      credibility: 'estimated',
-      sourceLabel: '地理站台模型估算',
+      credibility: layer2Stops ? 'live' : 'estimated',
+      sourceLabel: layer2Stops ? 'OpenStreetMap 实时路网' : '地理站台模型估算',
       updatedAt: nowStr,
       fallbackReason: transitFallbackReason,
       officialQueryUrl: googleTransitUrl,
@@ -603,7 +627,7 @@ export async function computeAllTransitOptions(
         `参考搭乘 ${lines.subway.lineNameZh}（${lines.subway.directionZh}）`,
         `${lines.subway.alightStop.nameZh} 下车，${lines.subway.alightStop.exitHint ?? '按站内指示步行抵达'}`,
       ],
-    },
+    }]),
     {
       id: 'opt-train-hsr',
       mode: 'train_hsr',

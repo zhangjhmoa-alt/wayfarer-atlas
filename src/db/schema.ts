@@ -20,6 +20,8 @@ import {
   SEED_PACKING,
   SEED_SURVIVAL_CARDS,
 } from './seedKansai';
+import { SHANGHAI_POIS } from '../data/poisShanghai';
+import { MALAYSIA_POIS } from '../data/poisMalaysia';
 
 export class WayfarerDB extends Dexie {
   trips!: Table<Trip, string>;
@@ -60,10 +62,12 @@ export class WayfarerDB extends Dexie {
 
 export const db = new WayfarerDB();
 
+const ALL_SEED_POIS: POI[] = [...SEED_POIS, ...SHANGHAI_POIS, ...MALAYSIA_POIS];
+
 export async function seedDatabaseIfEmpty(): Promise<void> {
   const tripCount = await db.trips.count();
   if (tripCount > 0) {
-    // V3 阶段 1 无损数据修正：更新旧缓存中的大阪城错图/过期票价与示范行程日期，不动用户自建数据
+    // V3 阶段 1 无损数据修正
     const migKey = 'wayfarer_v3_stage1_p0_migrated';
     try {
       if (!localStorage.getItem(migKey)) {
@@ -95,7 +99,22 @@ export async function seedDatabaseIfEmpty(): Promise<void> {
         localStorage.setItem(migKey, '1');
       }
     } catch {
-      // 忽略私密模式或存储受限
+      // 忽略存储受限
+    }
+
+    // V4 无损扩充：自动合并上海 36 个 + 马来西亚 36 个核验 POI，绝不覆盖用户自建行程与足迹
+    const v4PoiMigKey = 'wayfarer_v4_poi_pack_migrated_v1';
+    try {
+      if (!localStorage.getItem(v4PoiMigKey)) {
+        const existingIds = new Set((await db.pois.toCollection().primaryKeys()) as string[]);
+        const toInsert = [...SHANGHAI_POIS, ...MALAYSIA_POIS].filter((p) => !existingIds.has(p.id));
+        if (toInsert.length > 0) {
+          await db.pois.bulkPut(toInsert);
+        }
+        localStorage.setItem(v4PoiMigKey, '1');
+      }
+    } catch {
+      // 忽略存储受限
     }
     return;
   }
@@ -112,7 +131,7 @@ export async function seedDatabaseIfEmpty(): Promise<void> {
       db.survivalCards,
     ],
     async () => {
-      await db.pois.bulkPut(SEED_POIS);
+      await db.pois.bulkPut(ALL_SEED_POIS);
       await db.trips.put(SEED_TRIP);
       await db.footprints.bulkPut(SEED_FOOTPRINTS);
       await db.expenses.bulkPut(SEED_EXPENSES);

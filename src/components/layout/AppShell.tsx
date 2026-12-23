@@ -1,9 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  Map as MapIcon,
-  CalendarDays,
-  Briefcase,
   PanelRightClose,
   PanelRightOpen,
   Settings,
@@ -13,7 +10,9 @@ import {
   Navigation,
   Sparkles,
   BookOpen,
+  Briefcase,
 } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { db } from '../../db/schema';
 import { useAppStore } from '../../stores/useAppStore';
 import { useDeviceLayout } from '../../hooks/useDeviceLayout';
@@ -34,19 +33,24 @@ import { ToolkitHub } from '../toolkit/ToolkitHub';
 import { SettingsModal } from '../settings/SettingsModal';
 import { NavigationOverlay } from '../routing/NavigationOverlay';
 import { ExternalPlatformDrawer } from '../common/ExternalPlatformDrawer';
+import { ContextSourceBanner } from '../common/ContextSourceBanner';
+import {
+  CinnabarSealIcon,
+  ScrollItineraryIcon,
+  SiNanCompassIcon,
+} from '../common/NeoChineseIcons';
 import {
   getCachedExchangeRateSnapshot,
   getExchangeRateSnapshot,
-  inferCurrencyByCountryOrCity,
   subscribeExchangeRates,
   type ExchangeRateSnapshot,
 } from '../../services/exchangeRateService';
 import type { AppTab } from '../../types';
 
-// V3 极简三栏顶层架构：地图 / 行程 / 工具箱
+// 极简三栏顶层架构：地图 / 行程 / 工具箱（新中式自定义图标）
 const NAV_ITEMS: { key: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { key: 'map', label: '地图', icon: MapIcon },
-  { key: 'trips', label: '行程', icon: CalendarDays },
+  { key: 'map', label: '地图', icon: SiNanCompassIcon },
+  { key: 'trips', label: '行程', icon: ScrollItineraryIcon },
   { key: 'toolbox', label: '工具箱', icon: Briefcase },
 ];
 
@@ -69,6 +73,7 @@ export const AppShell: React.FC = () => {
     toggleRightPanel,
     setActiveRouteOverlay,
     activeNavigation,
+    mapCamera,
   } = useAppStore();
 
   const [fxSnapshot, setFxSnapshot] = useState<ExchangeRateSnapshot>(() =>
@@ -112,13 +117,9 @@ export const AppShell: React.FC = () => {
   const memoryAnchors = useLiveQuery(() => db.memoryAnchors.toArray(), []) ?? [];
 
   const selectedPoi = pois.find((p) => p.id === selectedPoiId) ?? null;
-  const suggestedLocalCurrency = selectedPoi
-    ? inferCurrencyByCountryOrCity(`${selectedPoi.country} ${selectedPoi.city}`)
-    : trip?.localCurrency ?? inferCurrencyByCountryOrCity(trip?.title ?? '');
 
   const handleTabChange = (tab: AppTab) => {
     if (tab === 'map') {
-      // 点击“地图”标签：若面板已开则收起回归纯净地图
       setActiveTab('map', false);
       setSelectedPoiId(null);
       setActiveRouteOverlay(null);
@@ -133,17 +134,17 @@ export const AppShell: React.FC = () => {
       return (
         <div className="space-y-3">
           {/* 地图内置功能切换条：攻略 / 路线导航 / 回忆锚点 */}
-          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-2xl pr-8">
+          <div className="grid grid-cols-3 gap-1 p-1 bg-[#1E3A4C]/8 rounded-2xl pr-8">
             <button
               type="button"
               onClick={() => {
                 setSelectedPoiId(null);
                 setMapPanelMode('browse', true);
               }}
-              className={`py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition ${
+              className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition ${
                 mapPanelMode === 'browse' || mapPanelMode === 'poi'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-500'
+                  ? 'bg-white text-[#1E3A4C] shadow-sm'
+                  : 'text-slate-600'
               }`}
             >
               <BookOpen className="w-3.5 h-3.5" /> 攻略
@@ -151,8 +152,8 @@ export const AppShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setMapPanelMode('route', true)}
-              className={`py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition ${
-                mapPanelMode === 'route' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500'
+              className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition ${
+                mapPanelMode === 'route' ? 'bg-white text-[#1E3A4C] shadow-sm' : 'text-slate-600'
               }`}
             >
               <Navigation className="w-3.5 h-3.5" /> 路线导航
@@ -160,13 +161,24 @@ export const AppShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setMapPanelMode('memories', true)}
-              className={`py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition ${
-                mapPanelMode === 'memories' ? 'bg-white text-rose-600 shadow-sm' : 'text-slate-500'
+              className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition ${
+                mapPanelMode === 'memories' ? 'bg-white text-[#B83B32] shadow-sm' : 'text-slate-600'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" /> 回忆 ({memoryAnchors.length})
             </button>
           </div>
+
+          <ContextSourceBanner
+            compact
+            source={selectedPoi ? 'manual_select' : 'map_viewport'}
+            label={
+              selectedPoi
+                ? `${selectedPoi.city} · ${selectedPoi.name.zh}`
+                : `地图视野 (${mapCamera.center.lat.toFixed(2)}, ${mapCamera.center.lng.toFixed(2)})`
+            }
+            sublabel={trip ? `活跃行程：${trip.title}` : undefined}
+          />
 
           {mapPanelMode === 'route' && (
             <RouteComparePanel pois={pois} trip={trip} jpyToCny={jpyToCny} />
@@ -180,18 +192,23 @@ export const AppShell: React.FC = () => {
             ) : (
               <div className="space-y-3 pb-6">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900">精选攻略库 ({pois.length})</h2>
-                  <p className="text-[11px] text-slate-500">点击任意地点联动地图、规划路线或一键导入足迹</p>
+                  <h2 className="font-serif-cn text-lg font-bold text-[#1E3A4C]">
+                    行者核验攻略库 ({pois.length})
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    涵盖上海、马来西亚、日本关西等真实核验地点 · 点击联动地图或规划路线
+                  </p>
                 </div>
                 <div className="space-y-2.5">
                   {pois.map((poi) => (
-                    <button
+                    <motion.button
+                      whileTap={{ scale: 0.985 }}
                       key={poi.id}
                       onClick={() => {
                         setSelectedPoiId(poi.id);
                         flyTo(poi.coords, 15);
                       }}
-                      className="w-full text-left p-3 rounded-2xl bg-slate-50/80 hover:bg-blue-50/60 border border-slate-200/70 flex gap-3 transition"
+                      className="w-full text-left p-3.5 rounded-2xl liquid-glass-card hover:border-[#1E3A4C]/30 flex gap-3 transition"
                     >
                       {poi.images[0] && (
                         <img
@@ -205,28 +222,29 @@ export const AppShell: React.FC = () => {
                       )}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-sm text-slate-900 truncate">
+                          <span className="font-bold text-[15px] text-slate-900 truncate">
                             {poi.name.zh}
                           </span>
                           {poi.isBookmarked && (
-                            <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0" />
+                            <Star className="w-4 h-4 text-amber-500 fill-amber-500 shrink-0" />
                           )}
                         </div>
                         <div className="text-xs text-slate-500 truncate mt-0.5">
+                          {poi.country ? `${poi.country} · ` : ''}
                           {poi.city} · {poi.openingHoursText}
                         </div>
-                        <div className="flex flex-wrap gap-1 mt-1.5">
+                        <div className="flex flex-wrap gap-1.5 mt-1.5">
                           {poi.tags.slice(0, 3).map((t) => (
                             <span
                               key={t}
-                              className="px-2 py-0.5 rounded-md bg-white text-[11px] text-slate-600 border border-slate-200/80"
+                              className="px-2 py-0.5 rounded-md bg-[#F9F7F2] text-xs text-slate-600 border border-[#1E3A4C]/10"
                             >
                               {t}
                             </span>
                           ))}
                         </div>
                       </div>
-                    </button>
+                    </motion.button>
                   ))}
                 </div>
               </div>
@@ -238,6 +256,15 @@ export const AppShell: React.FC = () => {
     if (activeTab === 'trips') {
       return (
         <div className="space-y-3">
+          {trip && (
+            <ContextSourceBanner
+              compact
+              source="active_trip"
+              label={trip.title}
+              sublabel={`${trip.startDate} · ${trip.days.length} 天`}
+            />
+          )}
+
           <TripArchiveHeader
             trips={trips}
             activeTrip={trip}
@@ -282,49 +309,61 @@ export const AppShell: React.FC = () => {
   return (
     <>
       {isOffline && (
-        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[900] px-3 py-1 rounded-full bg-amber-500 text-white text-[11px] font-bold shadow-lg flex items-center gap-1">
-          <WifiOff className="w-3.5 h-3.5" /> 离线模式 · 本地攻略、回忆锚点与汇率缓存可用
+        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[900] px-3.5 py-1.5 rounded-full bg-amber-600 text-white text-xs font-bold shadow-lg flex items-center gap-1.5">
+          <WifiOff className="w-3.5 h-3.5" /> 离线模式 · 本地行程、生存卡、票夹与汇率缓存可用
         </div>
       )}
 
       {isSplitScreen ? (
-        <div className="h-dvh w-screen flex bg-slate-100 overflow-hidden">
-          {/* iPad 极简左侧三栏毛玻璃侧栏 */}
-          <aside className="w-[74px] bg-white/90 backdrop-blur-xl text-slate-500 flex flex-col items-center py-5 gap-2 border-r border-slate-200/80 shrink-0 z-[700]">
-            <div className="w-10 h-10 rounded-2xl bg-zinc-900 text-white font-black text-sm flex items-center justify-center shadow-sm mb-3">
-              WA
+        <div className="h-dvh w-screen flex bg-[#F9F7F2] overflow-hidden">
+          {/* iPad/桌面 极简左侧三栏 Liquid Glass 侧栏 + 朱砂印章「行」 */}
+          <aside className="w-[76px] liquid-glass text-slate-600 flex flex-col items-center py-5 gap-2 border-r border-[#1E3A4C]/12 shrink-0 z-[700]">
+            <div className="flex flex-col items-center gap-1 mb-3" title="行者图志 · Wayfarer Atlas">
+              <CinnabarSealIcon className="w-10 h-10 drop-shadow-sm" />
+              <span className="font-serif-cn text-[11px] font-bold text-[#1E3A4C] tracking-widest">
+                行者
+              </span>
             </div>
+
             {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
               const active =
                 activeTab === key &&
-                (key === 'map' ? !isRightPanelOpen || mapPanelMode !== 'browse' || Boolean(selectedPoi) : isRightPanelOpen);
+                (key === 'map'
+                  ? !isRightPanelOpen || mapPanelMode !== 'browse' || Boolean(selectedPoi)
+                  : isRightPanelOpen);
               return (
-                <button
+                <motion.button
+                  whileTap={{ scale: 0.95 }}
                   key={key}
                   onClick={() => handleTabChange(key)}
-                  className={`w-13 min-h-[48px] px-2 py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1 transition ${
-                    active
-                      ? 'bg-zinc-900 text-white shadow-sm'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                  className={`relative w-14 min-h-[52px] px-2 py-2 rounded-2xl flex flex-col items-center justify-center gap-1 transition ${
+                    active ? 'text-white' : 'text-slate-600 hover:bg-[#1E3A4C]/8 hover:text-[#1E3A4C]'
                   }`}
                 >
-                  <Icon className="w-[18px] h-[18px]" />
-                  <span className="text-[10px] font-semibold">{label}</span>
-                </button>
+                  {active && (
+                    <motion.span
+                      layoutId="desktop-nav-pill"
+                      transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                      className="absolute inset-0 rounded-2xl bg-[#1E3A4C] shadow-md -z-10"
+                    />
+                  )}
+                  <Icon className="w-5 h-5" />
+                  <span className="text-[11px] font-semibold">{label}</span>
+                </motion.button>
               );
             })}
 
             <div className="mt-auto flex flex-col gap-2">
               <button
                 onClick={() => setSettingsOpen(true)}
-                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl hover:bg-slate-100 text-slate-600 flex items-center justify-center transition"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl hover:bg-[#1E3A4C]/10 text-slate-600 flex items-center justify-center transition"
                 title="BYOK 设置与同步"
               >
                 <Settings className="w-[18px] h-[18px]" />
               </button>
               <button
                 onClick={toggleRightPanel}
-                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl hover:bg-slate-100 text-slate-600 flex items-center justify-center transition"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl hover:bg-[#1E3A4C]/10 text-slate-600 flex items-center justify-center transition"
                 title="展开/收起右侧面板"
               >
                 {isRightPanelOpen ? (
@@ -337,7 +376,7 @@ export const AppShell: React.FC = () => {
           </aside>
 
           {/* 中间全屏沉浸式大地图 + 底部悬浮迷你汇率条 */}
-          <main className="flex-1 relative h-full">
+          <main className="flex-1 min-w-0 relative h-full">
             {!activeNavigation && <TopSearchBar onOpenSettings={() => setSettingsOpen(true)} />}
             <WorldMap
               pois={pois}
@@ -347,24 +386,24 @@ export const AppShell: React.FC = () => {
             />
             {!activeNavigation && (
               <div className="absolute bottom-4 left-4 right-4 z-[520] pointer-events-none">
-                <MiniCurrencyBar suggestedLocalCurrency={suggestedLocalCurrency} />
+                <MiniCurrencyBar />
               </div>
             )}
           </main>
 
-          {/* 右侧按需平滑展开的毛玻璃分屏面板 */}
+          {/* 右侧按需平滑展开的 Liquid Glass 分屏面板（1024px 视口自适应不挤压） */}
           <section
-            className={`h-full bg-white/95 backdrop-blur-2xl border-l border-slate-200/80 overflow-y-auto shrink-0 z-[650] spring-transition ${
+            className={`h-full bg-[#F9F7F2]/96 backdrop-blur-2xl border-l border-[#1E3A4C]/12 overflow-y-auto shrink-0 z-[650] transition-all duration-300 ${
               isRightPanelOpen
-                ? 'w-[430px] p-5 opacity-100'
+                ? 'w-[380px] lg:w-[420px] xl:w-[448px] p-4 lg:p-5 opacity-100'
                 : 'w-0 p-0 opacity-0 border-l-0 overflow-hidden'
             }`}
           >
             {isRightPanelOpen && (
-              <div className="relative">
+              <div className="relative min-w-0">
                 <button
                   onClick={() => setRightPanelOpen(false)}
-                  className="absolute right-0 top-0 p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 z-10"
+                  className="absolute right-0 top-0 p-2 rounded-full hover:bg-[#1E3A4C]/10 text-slate-500 hover:text-slate-900 z-10"
                   title="收起看纯净地图"
                 >
                   <X className="w-4 h-4" />
@@ -375,7 +414,7 @@ export const AppShell: React.FC = () => {
           </section>
         </div>
       ) : (
-        <div className="h-dvh w-screen relative overflow-hidden bg-slate-100">
+        <div className="h-dvh w-screen relative overflow-hidden bg-[#F9F7F2]">
           {!activeNavigation && <TopSearchBar onOpenSettings={() => setSettingsOpen(true)} />}
           <WorldMap
             pois={pois}
@@ -385,30 +424,38 @@ export const AppShell: React.FC = () => {
           />
 
           {!isDrawerOpen && !activeNavigation && (
-            <div className="fixed left-3 right-3 bottom-[76px] z-[550] pointer-events-none">
-              <MiniCurrencyBar suggestedLocalCurrency={suggestedLocalCurrency} />
+            <div className="fixed left-3 right-3 bottom-[80px] z-[550] pointer-events-none">
+              <MiniCurrencyBar />
             </div>
           )}
 
           <BottomSheet>{renderPanelContent()}</BottomSheet>
 
-          {/* iPhone 极简三栏毛玻璃底部导航栏（点击区 >= 44px） */}
-          <nav className="fixed bottom-0 left-0 right-0 z-[700] bg-white/90 backdrop-blur-xl border-t border-slate-200/80 safe-pb pt-1.5 px-4">
+          {/* iPhone 极简三栏 Liquid Glass 底部导航栏（Framer Motion 液态滑动胶囊） */}
+          <nav className="fixed bottom-0 left-0 right-0 z-[700] liquid-glass border-t border-[#1E3A4C]/10 safe-pb pt-1.5 px-4">
             <div className="grid grid-cols-3 gap-2">
               {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
                 const isSelected =
                   activeTab === key && (key === 'map' ? !isDrawerOpen : isDrawerOpen);
                 return (
-                  <button
+                  <motion.button
+                    whileTap={{ scale: 0.96 }}
                     key={key}
                     onClick={() => handleTabChange(key)}
-                    className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 rounded-xl transition ${
-                      isSelected ? 'text-blue-600 font-semibold' : 'text-slate-500'
+                    className={`relative min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-2xl transition ${
+                      isSelected ? 'text-[#1E3A4C] font-bold' : 'text-slate-500'
                     }`}
                   >
+                    {isSelected && (
+                      <motion.span
+                        layoutId="mobile-nav-pill"
+                        transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                        className="absolute inset-0 rounded-2xl bg-[#1E3A4C]/10 -z-10"
+                      />
+                    )}
                     <Icon className="w-5 h-5" />
-                    <span className="text-[11px]">{label}</span>
-                  </button>
+                    <span className="text-xs">{label}</span>
+                  </motion.button>
                 );
               })}
             </div>

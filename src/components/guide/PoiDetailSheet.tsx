@@ -27,6 +27,7 @@ import { CredibilityBadge } from '../common/CredibilityBadge';
 import { getDefaultFutureDate } from '../../services/plannerEngine';
 import { HotelSmartPicker } from './HotelSmartPicker';
 import { buildPoiFromNearbyFood, fetchNearbyFoodRecommendations, type NearbyFoodSuggestion } from '../../services/nearbyFoodService';
+import { fetchWikiLandmarkSummary, type WikiEnrichmentResult } from '../../services/freeEnrichmentService';
 
 interface PoiDetailSheetProps {
   poi: POI;
@@ -46,12 +47,17 @@ export const PoiDetailSheet: React.FC<PoiDetailSheetProps> = ({ poi, allPois, jp
   const [addedFoodId, setAddedFoodId] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
   const [fpImported, setFpImported] = useState<string | null>(null);
+  const [wikiInfo, setWikiInfo] = useState<WikiEnrichmentResult | null>(null);
 
   useEffect(() => {
     setImgFailed(false);
+    setWikiInfo(null);
     let cancelled = false;
     fetchNearbyFoodRecommendations(poi.coords, poi.city, allPois).then((list) => {
       if (!cancelled) setNearbyFoods(list.filter((f) => f.existingPoiId !== poi.id).slice(0, 4));
+    });
+    fetchWikiLandmarkSummary(poi.name.zh, poi.name.en).then((w) => {
+      if (!cancelled && w) setWikiInfo(w);
     });
     return () => { cancelled = true; };
   }, [poi.id]);
@@ -170,7 +176,7 @@ export const PoiDetailSheet: React.FC<PoiDetailSheetProps> = ({ poi, allPois, jp
         <div className="relative rounded-2xl overflow-hidden h-44 bg-gradient-to-br from-slate-800 to-indigo-900">
           {!imgFailed ? (
             <img
-              src={poi.images[0]}
+              src={poi.images[0] || wikiInfo?.thumbnailUrl}
               alt={poi.name.zh}
               onError={() => setImgFailed(true)}
               className="w-full h-full object-cover"

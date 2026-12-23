@@ -27,6 +27,8 @@ interface ActiveRouteOverlay {
   color: string;
 }
 
+export type MapCategoryFilter = PoiCategory | 'all' | 'bookmarked' | 'none';
+
 interface AppState {
   activeTab: AppTab;
   mapPanelMode: MapPanelMode;
@@ -34,7 +36,7 @@ interface AppState {
   activeTripId: string;
   selectedPoiId: string | null;
   selectedDayIndex: number;
-  categoryFilter: PoiCategory | 'all' | 'bookmarked';
+  categoryFilter: MapCategoryFilter;
   mapLayer: MapLayerStyle;
   showPlannedTrack: boolean;
   showRealityTrack: boolean;
@@ -82,7 +84,7 @@ interface AppState {
   setActiveTripId: (id: string) => void;
   setSelectedPoiId: (id: string | null) => void;
   setSelectedDayIndex: (day: number) => void;
-  setCategoryFilter: (cat: PoiCategory | 'all' | 'bookmarked') => void;
+  setCategoryFilter: (cat: MapCategoryFilter) => void;
   setMapLayer: (layer: MapLayerStyle) => void;
   togglePlannedTrack: () => void;
   toggleRealityTrack: () => void;
@@ -236,7 +238,7 @@ export const useAppStore = create<AppState>((set) => ({
         ? {
             polyline: option.polyline,
             label: `导航中：${destName}`,
-            color: '#2563eb',
+            color: '#1E3A4C',
           }
         : null,
     }),
