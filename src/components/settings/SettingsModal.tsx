@@ -125,7 +125,7 @@ const LLM_GUIDES: ProviderGuide[] = [
   },
   {
     id: 'custom',
-    label: '自定义 OpenAI 兼容接口',
+    label: '自定义 / 学校与机构 API Key（OpenAI 兼容）',
     defaultModel: 'gpt-4o-mini',
     recommendedModels: '任意兼容 /v1/chat/completions 的模型 ID',
     freeTier: '支持私有中转站、硅基流动、Ollama 局域网模型等',
@@ -236,7 +236,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
       settings.llmProvider,
       settings.llmApiKey,
       settings.llmModel,
-      settings.llmBaseUrl
+      settings.llmBaseUrl,
+      settings.llmAuthHeader || 'bearer'
     );
     setStatusMsg(res.ok ? `✅ ${res.message}` : `⚠️ ${res.message}`);
     setTestingKey(null);
@@ -342,12 +343,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
             </div>
 
             {settings.llmProvider === 'custom' && (
-              <input
-                value={settings.llmBaseUrl}
-                onChange={(e) => updateSettings({ llmBaseUrl: e.target.value })}
-                placeholder="自定义兼容接口 URL（如 https://api.siliconflow.cn/v1/chat/completions）"
-                className="w-full px-3 py-2 rounded-xl bg-[var(--wf-bg)] border border-slate-200 font-mono text-slate-800"
-              />
+              <div className="space-y-2 p-3 rounded-xl bg-[var(--wf-surface-soft)] border border-[var(--wf-glass-border)]">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="font-bold text-[var(--wf-ink)]">快捷模板：</span>
+                  {[
+                    { label: '学校/机构 OneAPI', url: 'https://your-campus-api.edu.cn/v1', model: 'gpt-4o-mini' },
+                    { label: '硅基流动 SiliconFlow', url: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-72B-Instruct' },
+                    { label: 'Groq 免费极速', url: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => updateSettings({ llmBaseUrl: preset.url, llmModel: preset.model })}
+                      className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 hover:border-[var(--wf-primary)] font-semibold"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  value={settings.llmBaseUrl}
+                  onChange={(e) => updateSettings({ llmBaseUrl: e.target.value })}
+                  placeholder="接口 Base URL（填 .../v1 或 .../v1/chat/completions 均可自动识别）"
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 font-mono text-slate-800"
+                />
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="text-slate-600 font-semibold shrink-0">鉴权请求头：</span>
+                  <select
+                    value={settings.llmAuthHeader || 'bearer'}
+                    onChange={(e) =>
+                      updateSettings({ llmAuthHeader: e.target.value as 'bearer' | 'x-api-key' })
+                    }
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 font-mono text-slate-800"
+                  >
+                    <option value="bearer">Authorization: Bearer（99% 通用默认）</option>
+                    <option value="x-api-key">x-api-key（部分机构网关专用）</option>
+                  </select>
+                </div>
+              </div>
             )}
 
             <div className="flex gap-2">

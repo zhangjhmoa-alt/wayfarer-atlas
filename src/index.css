@@ -285,9 +285,9 @@
   touch-action: none;
 }
 
-/* 低饱和温润底图滤镜 */
+/* 保持底图原生 GPU 硬件加速合成（移除 tile-pane filter 避免移动端/桌面端拖动掉帧） */
 .wayfarer-muted-tiles .leaflet-tile-pane {
-  filter: saturate(0.86) contrast(0.97) brightness(1.01);
+  will-change: transform;
 }
 
 /* 实时 GPS 脉冲动画 */

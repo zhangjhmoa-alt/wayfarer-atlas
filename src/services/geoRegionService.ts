@@ -88,13 +88,14 @@ export interface TileLayerMeta {
 
 export const TILE_LAYERS: Record<MapLayerStyle, TileLayerMeta> = {
   standard: {
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-    attribution: '&copy; Esri & OpenStreetMap contributors',
-    label: '全球克制底图',
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+    subdomains: 'abcd',
+    attribution: '&copy; OpenStreetMap &copy; CARTO',
+    label: '全球极速底图',
     usesGcj02: false,
     muted: true,
-    maxNativeZoom: 18,
-    fallbackTo: 'terrain',
+    maxNativeZoom: 19,
+    fallbackTo: 'china_gaode',
   },
   china_gaode: {
     url: 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x={x}&y={y}&z={z}',
@@ -170,6 +171,7 @@ export interface SmartPlaceHit {
   lng: number;
   distanceKm?: number;
   sourceLabel: string;
+  placeType?: string;
 }
 
 function readAmapKey(): string {
@@ -198,30 +200,93 @@ export function deduplicateSearchHits(hits: SmartPlaceHit[]): SmartPlaceHit[] {
   return unique;
 }
 
-/** 全球与中国大陆智能地点搜索（有高德 BYOK Key 时优先高德并自动转 WGS-84，无 Key 走 Nominatim + 去重） */
+const CROSS_LANG_ALIASES: Record<string, string[]> = {
+  京都站: ['京都駅', 'Kyoto Station'],
+  大阪站: ['大阪駅', 'Osaka Station'],
+  新大阪站: ['新大阪駅', 'Shin-Osaka Station'],
+  难波站: ['難波駅', 'Namba Station'],
+  梅田站: ['梅田駅', 'Umeda Station'],
+  关西机场: ['関西国際空港', 'Kansai International Airport'],
+  关西国际机场: ['関西国際空港', 'Kansai International Airport'],
+  清水寺: ['清水寺', 'Kiyomizu-dera'],
+  伏见稻荷: ['伏見稲荷大社', 'Fushimi Inari'],
+  东京站: ['東京駅', 'Tokyo Station'],
+  新宿站: ['新宿駅', 'Shinjuku Station'],
+  涩谷站: ['渋谷駅', 'Shibuya Station'],
+  成田机场: ['成田国際空港', 'Narita Airport'],
+  羽田机场: ['羽田空港', 'Haneda Airport'],
+  双子塔: ['Petronas Twin Towers', 'KLCC'],
+  吉隆坡中央车站: ['KL Sentral', 'Kuala Lumpur Sentral'],
+  黑风洞: ['Batu Caves'],
+  茨厂街: ['Petaling Street'],
+};
+
+function expandSearchQueries(raw: string, refCenter?: GeoPoint): string[] {
+  const q = raw.trim();
+  const list = [q];
+  for (const [k, aliases] of Object.entries(CROSS_LANG_ALIASES)) {
+    if (q.includes(k)) {
+      list.push(...aliases);
+    }
+  }
+  const nearJapan =
+    refCenter && refCenter.lat >= 24 && refCenter.lat <= 46 && refCenter.lng >= 122 && refCenter.lng <= 146;
+  if (nearJapan && q.endsWith('站') && !list.some((x) => x.endsWith('駅'))) {
+    list.push(q.slice(0, -1) + '駅');
+  }
+  return Array.from(new Set(list)).slice(0, 2);
+}
+
+function mapOsmPlaceType(cls?: string, type?: string): string {
+  const c = (cls || '').toLowerCase();
+  const t = (type || '').toLowerCase();
+  if (c === 'railway' || t.includes('station') || t === 'subway_entrance') return '车站';
+  if (c === 'aeroway' || t === 'aerodrome') return '机场';
+  if (c === 'tourism' || t === 'attraction' || t === 'museum' || t === 'temple') return '景点';
+  if (t === 'restaurant' || t === 'cafe' || t === 'fast_food' || t === 'food_court') return '美食';
+  if (t === 'hotel' || t === 'hostel' || t === 'guest_house') return '酒店';
+  if (c === 'shop' || t === 'mall' || t === 'department_store') return '购物';
+  if (t === 'hospital' || t === 'clinic') return '医院';
+  if (c === 'highway') return '道路';
+  if (c === 'waterway' || t === 'river') return '水系';
+  return '地点';
+}
+
+export interface SmartSearchOptions {
+  signal?: AbortSignal;
+  scope?: 'trip_nearby' | 'global';
+  tripCities?: string[];
+}
+
+/** 全球与中国大陆智能地点搜索（支持跨语言别名、本行程附近优先排序、AbortSignal 取消与去重） */
 export async function searchSmartPlace(
   query: string,
-  refCenter?: GeoPoint
+  refCenter?: GeoPoint,
+  options?: SmartSearchOptions
 ): Promise<SmartPlaceHit[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
+  const signal = options?.signal;
+  const scope = options?.scope ?? 'trip_nearby';
+  const tripCities = (options?.tripCities ?? []).map((c) => c.toLowerCase());
 
   const amapKey = readAmapKey();
   const looksChina =
-    /[\u4e00-\u9fa5]/.test(trimmed) &&
+    /[一-龥]/.test(trimmed) &&
     (refCenter ? isInsideChinaMainland(refCenter.lat, refCenter.lng) : true);
 
   // 1. 尝试 BYOK 高德 Web API
   if (amapKey && looksChina) {
     try {
       const url = `https://restapi.amap.com/v3/place/text?key=${encodeURIComponent(amapKey)}&keywords=${encodeURIComponent(trimmed)}&offset=8&page=1&extensions=base`;
-      const res = await fetch(url);
+      const res = await fetch(url, { signal });
       if (res.ok) {
         const json = (await res.json()) as {
           status?: string;
           pois?: Array<{
             id: string;
             name: string;
+            type?: string;
             cityname?: string;
             adname?: string;
             address?: string | string[];
@@ -235,6 +300,7 @@ export async function searchSmartPlace(
               const [lngStr, latStr] = p.location!.split(',');
               const wgs = gcj02ToWgs84({ lat: Number(latStr), lng: Number(lngStr) });
               const addr = Array.isArray(p.address) ? p.address.join(' ') : p.address || '';
+              const rawType = (p.type || '').split(';')[0] || '地点';
               return {
                 placeId: `amap-${p.id}`,
                 shortName: p.name,
@@ -245,38 +311,54 @@ export async function searchSmartPlace(
                 distanceKm: refCenter
                   ? Number(haversineKm(refCenter, wgs).toFixed(1))
                   : undefined,
-                sourceLabel: '高德 BYOK',
+                sourceLabel: '高德实时',
+                placeType: rawType,
               };
             });
           return deduplicateSearchHits(hits);
         }
       }
-    } catch {
-      // 失败则自动回退到免费 Nominatim
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw e;
     }
   }
 
-  // 2. 免 Key 全球 Nominatim 搜索（附带地址结构化字段）
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&accept-language=zh-CN,en&q=${encodeURIComponent(trimmed)}`;
-  const res = await fetch(url, { headers: { Accept: 'application/json' } });
-  if (!res.ok) throw new Error('地理编码服务暂不可用');
-  const data = (await res.json()) as Array<{
-    place_id: number;
-    display_name: string;
-    name?: string;
-    lat: string;
-    lon: string;
-    address?: {
-      city?: string;
-      town?: string;
-      county?: string;
-      state?: string;
-      country?: string;
-      road?: string;
-    };
-  }>;
+  // 2. 免 Key 全球 Nominatim 搜索（支持中日英别名扩展 + 本行程 viewbox 偏置 + 类型标注）
+  const expandedQueries = expandSearchQueries(trimmed, refCenter);
+  const viewboxParam =
+    scope === 'trip_nearby' && refCenter
+      ? `&viewbox=${(refCenter.lng - 1.6).toFixed(4)},${(refCenter.lat + 1.4).toFixed(4)},${(refCenter.lng + 1.6).toFixed(4)},${(refCenter.lat - 1.4).toFixed(4)}`
+      : '';
 
-  const hits: SmartPlaceHit[] = data.map((item) => {
+  const rawLists = await Promise.all(
+    expandedQueries.map(async (qItem) => {
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&accept-language=zh-CN,ja,en${viewboxParam}&q=${encodeURIComponent(qItem)}`;
+      const res = await fetch(url, { headers: { Accept: 'application/json' }, signal });
+      if (!res.ok) return [];
+      return (await res.json()) as Array<{
+        place_id: number;
+        display_name: string;
+        name?: string;
+        class?: string;
+        type?: string;
+        lat: string;
+        lon: string;
+        address?: {
+          city?: string;
+          town?: string;
+          county?: string;
+          state?: string;
+          country?: string;
+          road?: string;
+        };
+      }>;
+    })
+  );
+
+  const flat = rawLists.flat();
+  const wantsStation = /站|駅|station/i.test(trimmed);
+
+  const scored = flat.map((item) => {
     const lat = Number(item.lat);
     const lng = Number(item.lon);
     const city =
@@ -286,19 +368,37 @@ export async function searchSmartPlace(
       item.address?.state ||
       item.address?.country ||
       '';
-    return {
+    const placeType = mapOsmPlaceType(item.class, item.type);
+    const dist = refCenter ? Number(haversineKm(refCenter, { lat, lng }).toFixed(1)) : undefined;
+
+    let score = 0;
+    const shortName = item.name || item.display_name.split(',')[0];
+    if (expandedQueries.some((eq) => shortName.toLowerCase() === eq.toLowerCase())) score += 50;
+    if (wantsStation && placeType === '车站') score += 45;
+    if (wantsStation && (placeType === '道路' || placeType === '水系' || placeType === '医院')) score -= 35;
+    if (tripCities.some((tc) => city.toLowerCase().includes(tc) || item.display_name.toLowerCase().includes(tc))) {
+      score += 35;
+    }
+    if (dist !== undefined) {
+      if (dist <= 30) score += 35;
+      else if (dist <= 120) score += 20;
+      else if (dist > 600 && scope === 'trip_nearby') score -= 30;
+    }
+
+    const hit: SmartPlaceHit = {
       placeId: `osm-${item.place_id}`,
-      shortName: item.name || item.display_name.split(',')[0],
+      shortName,
       city,
       address: item.display_name,
       lat,
       lng,
-      distanceKm: refCenter
-        ? Number(haversineKm(refCenter, { lat, lng }).toFixed(1))
-        : undefined,
+      distanceKm: dist,
       sourceLabel: 'OpenStreetMap',
+      placeType,
     };
+    return { hit, score };
   });
 
-  return deduplicateSearchHits(hits);
+  scored.sort((a, b) => b.score - a.score);
+  return deduplicateSearchHits(scored.map((s) => s.hit));
 }

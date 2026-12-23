@@ -479,7 +479,7 @@ const BUILTIN_CITY_PACKS: Record<string, { country: string; spots: CitySpotSeed[
   },
 };
 
-function readByokLlmConfig(): { provider: string; apiKey: string; model: string; baseUrl?: string } | null {
+function readByokLlmConfig(): { provider: string; apiKey: string; model: string; baseUrl?: string; authHeader?: 'bearer' | 'x-api-key' } | null {
   try {
     const raw = localStorage.getItem('wayfarer_settings_v1');
     if (!raw) return null;
@@ -488,6 +488,7 @@ function readByokLlmConfig(): { provider: string; apiKey: string; model: string;
       llmApiKey?: string;
       llmModel?: string;
       llmBaseUrl?: string;
+      llmAuthHeader?: 'bearer' | 'x-api-key';
     };
     if (!parsed.llmApiKey?.trim()) return null;
     const p = parsed.llmProvider || 'deepseek';
@@ -505,6 +506,7 @@ function readByokLlmConfig(): { provider: string; apiKey: string; model: string;
       apiKey: parsed.llmApiKey.trim(),
       model: parsed.llmModel?.trim() || defaultModelMap[p] || 'deepseek-chat',
       baseUrl: parsed.llmBaseUrl?.trim() || undefined,
+      authHeader: parsed.llmAuthHeader || 'bearer',
     };
   } catch {
     return null;
@@ -536,7 +538,7 @@ export async function generateSmartTripPlan(
 
 async function tryGenerateViaByokLlm(
   prefs: AIPlanPreferences,
-  cfg: { provider: string; apiKey: string; model: string; baseUrl?: string }
+  cfg: { provider: string; apiKey: string; model: string; baseUrl?: string; authHeader?: 'bearer' | 'x-api-key' }
 ): Promise<GeneratedPlanOutput | null> {
   const citySummary = prefs.cities.map((c) => `${c.name}${c.days}天`).join(' → ');
   const constraintText = [prefs.budgetCapCny ? `总预算上限约¥${prefs.budgetCapCny}` : '', prefs.pace ? `节奏:${prefs.pace}` : '', prefs.mobility ? `出行约束:${prefs.mobility}` : ''].filter(Boolean).join('，');
@@ -570,15 +572,21 @@ JSON 结构：
       zhipu: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
       openai: 'https://api.openai.com/v1/chat/completions',
       openrouter: 'https://openrouter.ai/api/v1/chat/completions',
-      custom: cfg.baseUrl || 'https://api.openai.com/v1/chat/completions',
+      custom: (() => {
+        const u = (cfg.baseUrl || '').trim().replace(/\/+$/, '');
+        if (!u) return 'https://api.openai.com/v1/chat/completions';
+        if (u.endsWith('/chat/completions')) return u;
+        if (u.endsWith('/v1') || u.endsWith('/v4')) return `${u}/chat/completions`;
+        return `${u}/v1/chat/completions`;
+      })(),
     };
     const endpoint = endpointMap[cfg.provider] || cfg.baseUrl || 'https://api.openai.com/v1/chat/completions';
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${cfg.apiKey}`,
-      },
+      headers:
+        cfg.authHeader === 'x-api-key'
+          ? { 'Content-Type': 'application/json', 'x-api-key': cfg.apiKey }
+          : { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
       body: JSON.stringify({
         model: cfg.model,
         messages: [{ role: 'user', content: prompt }],

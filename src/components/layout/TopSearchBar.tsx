@@ -62,6 +62,8 @@ export const TopSearchBar: React.FC<TopSearchBarProps> = ({ onOpenSettings }) =>
   const localPois = useLiveQuery(() => db.pois.toArray(), []) ?? [];
 
   const [query, setQuery] = useState('');
+  const [searchingTerm, setSearchingTerm] = useState('');
+  const [searchScope, setSearchScope] = useState<'trip_nearby' | 'global'>('trip_nearby');
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchedOnce, setSearchedOnce] = useState(false);
@@ -74,14 +76,20 @@ export const TopSearchBar: React.FC<TopSearchBarProps> = ({ onOpenSettings }) =>
   const [nearbyToast, setNearbyToast] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
 
-  const runSearch = async (rawQuery: string) => {
+  const runSearch = async (rawQuery: string, overrideScope?: 'trip_nearby' | 'global') => {
     const q = rawQuery.trim();
     if (!q) return;
+    const activeScope = overrideScope ?? searchScope;
+    const seq = ++requestSeqRef.current;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
+    // 发起新检索立即清空旧结果，彻底杜绝加载期间误点旧地点加入行程
+    setResults([]);
+    setSearchingTerm(q);
     setLoading(true);
     setSearchError(null);
     setSearchedOnce(true);
@@ -111,14 +119,32 @@ export const TopSearchBar: React.FC<TopSearchBarProps> = ({ onOpenSettings }) =>
             lng: p.coords.lng,
             distanceKm: approxKm,
             sourceLabel: '本地核验库',
+            placeType:
+              p.category === 'transit_hub'
+                ? '车站/枢纽'
+                : p.category === 'food'
+                ? '美食'
+                : p.category === 'hotel'
+                ? '酒店'
+                : p.category === 'shop'
+                ? '购物'
+                : '景点',
           };
         });
 
       // 2) 在线全球/中国大陆搜索
       let remoteMatches: SmartPlaceHit[] = [];
+      const tripCities = activeTrip
+        ? Array.from(new Set(activeTrip.days.map((d) => d.city).filter(Boolean)))
+        : [];
       try {
-        remoteMatches = await searchSmartPlace(q, center);
+        remoteMatches = await searchSmartPlace(q, center, {
+          signal: controller.signal,
+          scope: activeScope,
+          tripCities,
+        });
       } catch (err) {
+        if (seq !== requestSeqRef.current) return;
         if (controller.signal.aborted) {
           setSearchError('在线地理编码请求超时，以下仅展示本地核验库匹配结果。');
         } else if (localMatches.length === 0) {
@@ -136,10 +162,13 @@ export const TopSearchBar: React.FC<TopSearchBarProps> = ({ onOpenSettings }) =>
           merged.push(r);
         }
       }
+      if (seq !== requestSeqRef.current) return;
       setResults(merged.slice(0, 10));
     } finally {
       window.clearTimeout(timeoutId);
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -353,6 +382,15 @@ export const TopSearchBar: React.FC<TopSearchBarProps> = ({ onOpenSettings }) =>
           </div>
         )}
 
+        {loading && (
+          <div className="liquid-glass rounded-2xl px-3.5 py-2.5 text-xs text-[var(--wf-ink)] flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2 font-semibold">
+              <Loader2 className="w-4 h-4 animate-spin text-[var(--wf-primary)] shrink-0" />
+              正在检索「{searchingTerm}」（{searchScope === 'trip_nearby' ? '本行程附近优先' : '全球范围'}）...
+            </span>
+          </div>
+        )}
+
         {searchError && (
           <div className="liquid-glass rounded-2xl px-3.5 py-2.5 text-xs text-[#B83B32] flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5">
@@ -378,6 +416,39 @@ export const TopSearchBar: React.FC<TopSearchBarProps> = ({ onOpenSettings }) =>
 
         {results.length > 0 && (
           <div className="liquid-glass rounded-2xl divide-y divide-[#1E3A4C]/10 max-h-80 overflow-y-auto">
+            <div className="px-3.5 py-2 bg-white/80 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-600 font-semibold">检索范围：</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchScope('trip_nearby');
+                    if (query.trim()) runSearch(query, 'trip_nearby');
+                  }}
+                  className={`px-2.5 py-1 rounded-full font-bold transition ${
+                    searchScope === 'trip_nearby'
+                      ? 'bg-[var(--wf-primary)] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  本行程附近
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchScope('global');
+                    if (query.trim()) runSearch(query, 'global');
+                  }}
+                  className={`px-2.5 py-1 rounded-full font-bold transition ${
+                    searchScope === 'global'
+                      ? 'bg-[var(--wf-primary)] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  全球范围
+                </button>
+              </div>
+            </div>
             {activeTrip && activeTrip.days.length > 0 && (
               <div className="px-3.5 py-2 bg-[#F9F7F2]/90 flex items-center justify-between gap-2 text-xs">
                 <span className="text-slate-600 font-medium">快速加入行程目标天数：</span>

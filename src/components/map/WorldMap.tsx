@@ -22,7 +22,15 @@ const CATEGORY_STYLE: Record<PoiCategory, { bg: string; emoji: string }> = {
   transit_hub: { bg: '#059669', emoji: '🚄' },
 };
 
+// 图标实例缓存，避免每次 React 重渲染重建近百个 Leaflet Marker DOM 节点（彻底消除拖动卡顿）
+const poiIconCache = new Map<string, L.DivIcon>();
+const anchorIconCache = new Map<string, L.DivIcon>();
+
 function createPoiIcon(category: PoiCategory, isSelected: boolean, isBookmarked: boolean) {
+  const cacheKey = `${category}-${isSelected ? 1 : 0}-${isBookmarked ? 1 : 0}`;
+  const cached = poiIconCache.get(cacheKey);
+  if (cached) return cached;
+
   const { bg, emoji } = CATEGORY_STYLE[category];
   const size = isSelected ? 40 : 32;
   const ring = isSelected
@@ -32,21 +40,28 @@ function createPoiIcon(category: PoiCategory, isSelected: boolean, isBookmarked:
     ? `<span style="position:absolute;top:-4px;right:-4px;font-size:10px;line-height:1">⭐</span>`
     : '';
 
-  return L.divIcon({
+  const icon = L.divIcon({
     className: 'wayfarer-marker-wrapper',
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
-    html: `<div style="position:relative;width:${size}px;height:${size}px;border-radius:9999px;background:${bg};border:2.5px solid #ffffff;box-shadow:${ring};display:flex;align-items:center;justify-content:center;font-size:${isSelected ? 18 : 14}px;transition:transform 0.2s cubic-bezier(0.22,1,0.36,1);">${emoji}${star}</div>`,
+    html: `<div style="position:relative;width:${size}px;height:${size}px;border-radius:9999px;background:${bg};border:2.5px solid #ffffff;box-shadow:${ring};display:flex;align-items:center;justify-content:center;font-size:${isSelected ? 18 : 14}px;">${emoji}${star}</div>`,
   });
+  poiIconCache.set(cacheKey, icon);
+  return icon;
 }
 
 function createMemoryAnchorIcon(color: string, emoji: string) {
-  return L.divIcon({
+  const cacheKey = `${color}-${emoji}`;
+  const cached = anchorIconCache.get(cacheKey);
+  if (cached) return cached;
+  const icon = L.divIcon({
     className: 'wayfarer-marker-wrapper',
     iconSize: [30, 30],
     iconAnchor: [15, 15],
     html: `<div style="width:30px;height:30px;border-radius:10px;transform:rotate(45deg);background:${color};border:2px solid #ffffff;box-shadow:0 4px 12px rgba(15,23,42,0.28);display:flex;align-items:center;justify-content:center;"><span style="transform:rotate(-45deg);font-size:13px;">${emoji}</span></div>`,
   });
+  anchorIconCache.set(cacheKey, icon);
+  return icon;
 }
 
 function createUserLocationIcon(heading: number | null) {
@@ -224,6 +239,8 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
   const [legendOpen, setLegendOpen] = useState(false);
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const tileErrCountRef = useRef(0);
+  const [tileState, setTileState] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const [tileReloadNonce, setTileReloadNonce] = useState(0);
   const [popupDayIdx, setPopupDayIdx] = useState(0);
   const [popupFeedback, setPopupFeedback] = useState<string | null>(null);
 
@@ -306,15 +323,24 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
   }, [isTrackingGps, setUserLocation, setUserHeading]);
 
   const handleTileError = () => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     tileErrCountRef.current += 1;
+    if (tileErrCountRef.current >= 4) {
+      setTileState('error');
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     if (tileErrCountRef.current >= 10) {
       tileErrCountRef.current = 0;
       const nextLayer = layerCfg.fallbackTo;
       setMapLayer(nextLayer);
-      setFallbackNotice(`当前底图加载异常，已自动切换至「${TILE_LAYERS[nextLayer].label}」`);
+      setFallbackNotice(`当前底图连接受阻，已自动切换至「${TILE_LAYERS[nextLayer].label}」`);
       setTimeout(() => setFallbackNotice(null), 4500);
     }
+  };
+
+  const handleRetryTiles = () => {
+    tileErrCountRef.current = 0;
+    setTileState('loading');
+    setTileReloadNonce((n) => n + 1);
   };
 
   const visiblePois = useMemo(() => {
@@ -414,6 +440,10 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
         zoom={mapCamera.zoom}
         minZoom={2}
         maxZoom={20}
+        preferCanvas={true}
+        inertia={true}
+        inertiaDeceleration={3000}
+        wheelDebounceTime={40}
         zoomControl={false}
         touchZoom={true}
         scrollWheelZoom={true}
@@ -422,7 +452,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
         className={`w-full h-full z-0 ${layerCfg.muted ? 'wayfarer-muted-tiles' : ''}`}
       >
         <TileLayer
-          key={`base-${mapLayer}`}
+          key={`base-${mapLayer}-${tileReloadNonce}`}
           url={layerCfg.url}
           subdomains={layerCfg.subdomains ?? 'abc'}
           attribution={layerCfg.attribution}
@@ -432,6 +462,11 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
           keepBuffer={4}
           updateWhenIdle={false}
           eventHandlers={{
+            loading: () => setTileState('loading'),
+            load: () => {
+              tileErrCountRef.current = 0;
+              setTileState('loaded');
+            },
             tileerror: handleTileError,
           }}
         />
@@ -623,6 +658,41 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
       </MapContainer>
 
       {/* 底图降级或中国大陆坐标系切换提示 */}
+      {tileState === 'error' && !activeNavigation && (
+        <div className="absolute top-[118px] left-1/2 -translate-x-1/2 z-[540] max-w-[92vw] px-3 py-2 rounded-2xl bg-slate-900/92 text-white text-xs shadow-xl flex flex-wrap items-center justify-center gap-1.5 backdrop-blur-md">
+          <span className="font-semibold">底图加载缓慢或受阻</span>
+          <button
+            type="button"
+            onClick={handleRetryTiles}
+            className="px-2 py-0.5 rounded-lg bg-white text-slate-900 font-bold"
+          >
+            重试
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              tileErrCountRef.current = 0;
+              setTileState('loading');
+              setMapLayer(mapLayer === 'china_gaode' ? 'standard' : 'china_gaode');
+            }}
+            className="px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-bold"
+          >
+            切{mapLayer === 'china_gaode' ? '全球底图' : '高德高清'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              tileErrCountRef.current = 0;
+              setTileState('loading');
+              setMapLayer('terrain');
+            }}
+            className="px-2 py-0.5 rounded-lg bg-white/15 text-white font-semibold"
+          >
+            切 OSM
+          </button>
+        </div>
+      )}
+
       {fallbackNotice && (
         <div className="absolute top-[112px] left-1/2 -translate-x-1/2 z-[520] px-3 py-1.5 rounded-full bg-slate-900/90 text-white text-[11px] font-semibold shadow-lg">
           {fallbackNotice}

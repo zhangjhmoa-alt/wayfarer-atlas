@@ -477,11 +477,22 @@ export async function testHereApiKey(key: string): Promise<{ ok: boolean; messag
   }
 }
 
+export function normalizeOpenAiEndpoint(rawUrl?: string): string {
+  const cleaned = (rawUrl || '').trim().replace(/\/+$/, '');
+  if (!cleaned) return 'https://api.openai.com/v1/chat/completions';
+  if (cleaned.endsWith('/chat/completions')) return cleaned;
+  if (cleaned.endsWith('/v1') || cleaned.endsWith('/v4') || cleaned.endsWith('/compatible-mode/v1')) {
+    return `${cleaned}/chat/completions`;
+  }
+  return `${cleaned}/v1/chat/completions`;
+}
+
 export async function testLlmApiKey(
   provider: LlmProviderId,
   apiKey: string,
   model: string,
-  customBaseUrl?: string
+  customBaseUrl?: string,
+  authHeader: 'bearer' | 'x-api-key' = 'bearer'
 ): Promise<{ ok: boolean; message: string }> {
   if (!apiKey.trim()) return { ok: false, message: '请先填入大模型 API Key' };
   try {
@@ -505,15 +516,15 @@ export async function testLlmApiKey(
       zhipu: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
       openai: 'https://api.openai.com/v1/chat/completions',
       openrouter: 'https://openrouter.ai/api/v1/chat/completions',
-      custom: customBaseUrl?.trim() || 'https://api.openai.com/v1/chat/completions',
+      custom: normalizeOpenAiEndpoint(customBaseUrl),
     };
     const endpoint = baseMap[provider];
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey.trim()}`,
-      },
+      headers:
+        authHeader === 'x-api-key'
+          ? { 'Content-Type': 'application/json', 'x-api-key': apiKey.trim() }
+          : { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey.trim()}` },
       body: JSON.stringify({
         model: model.trim() || 'deepseek-chat',
         messages: [{ role: 'user', content: 'hi' }],

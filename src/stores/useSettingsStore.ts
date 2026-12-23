@@ -21,6 +21,7 @@ export interface UserSettings {
   llmApiKey: string;
   llmModel: string;
   llmBaseUrl: string;
+  llmAuthHeader: 'bearer' | 'x-api-key';
   githubGistToken: string;
   githubGistId: string;
   supabaseUrl: string;
@@ -39,6 +40,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   llmApiKey: '',
   llmModel: 'deepseek-chat',
   llmBaseUrl: '',
+  llmAuthHeader: 'bearer',
   githubGistToken: '',
   githubGistId: '',
   supabaseUrl: '',
