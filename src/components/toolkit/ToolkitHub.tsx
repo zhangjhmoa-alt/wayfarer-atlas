@@ -9,6 +9,7 @@ import {
   QrCode,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   Upload,
   Volume2,
   X,

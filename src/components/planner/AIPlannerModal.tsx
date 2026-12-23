@@ -578,8 +578,8 @@ export const AIPlannerModal: React.FC<AIPlannerModalProps> = ({
                   {filteredPreviewTrip.title}
                 </div>
                 <CredibilityBadge
-                  level={previewPlan.source === 'llm' ? 'estimated' : 'estimated'}
-                  sourceLabel={previewPlan.source === 'llm' ? 'AI 模型参考建议' : '本地核验规则引擎'}
+                  level="estimated"
+                  sourceLabel={previewPlan.engineUsed === 'byok_llm' ? 'AI 模型参考建议' : '本地核验规则引擎'}
                   updatedAt={filteredPreviewTrip.startDate}
                 />
               </div>
@@ -633,7 +633,7 @@ export const AIPlannerModal: React.FC<AIPlannerModalProps> = ({
                     餐饮 ¥{previewBudget.foodCny.toLocaleString()}
                   </div>
                   <div className="bg-[#F9F7F2] rounded-lg px-2 py-1">
-                    门票 ¥{previewBudget.ticketCny.toLocaleString()}
+                    门票 ¥{previewBudget.attractionCny.toLocaleString()}
                   </div>
                   <div className="bg-[#F9F7F2] rounded-lg px-2 py-1">
                     市内交通 ¥{previewBudget.transitCny.toLocaleString()}

@@ -2,11 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Camera,
+  Check,
+  CheckCircle2,
   Download,
   FileText,
   Footprints,
   LocateFixed,
   Mic,
+  Pencil,
   Plus,
   Receipt,
   Star,

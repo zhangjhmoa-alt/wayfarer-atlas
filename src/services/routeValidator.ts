@@ -573,8 +573,7 @@ export async function computeAllTransitOptions(
   const transitFallbackReason =
     '纯静态前端未接入付费实时公交/GTFS 接口，此处展示基于真实地理坐标的参考线路与估算耗时/票价，请点击下方官方链接核对实时发车班次。';
 
-  const rawOptions: Omit<TransitOption, 'warnings'>[] = [
-    ...(layer1Subway ? [layer1Subway] : [{
+  const fallbackSubwayOption: Omit<TransitOption, 'warnings'> = {
       id: 'opt-subway',
       mode: 'subway',
       modeLabel: `${lines.subway.lineNameZh}`,
@@ -627,7 +626,10 @@ export async function computeAllTransitOptions(
         `参考搭乘 ${lines.subway.lineNameZh}（${lines.subway.directionZh}）`,
         `${lines.subway.alightStop.nameZh} 下车，${lines.subway.alightStop.exitHint ?? '按站内指示步行抵达'}`,
       ],
-    }]),
+    };
+
+  const rawOptions: Omit<TransitOption, 'warnings'>[] = [
+    layer1Subway ?? fallbackSubwayOption,
     {
       id: 'opt-train-hsr',
       mode: 'train_hsr',
