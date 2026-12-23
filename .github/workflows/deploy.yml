@@ -1,4 +1,4 @@
-name: Deploy Wayfarer Atlas to GitHub Pages
+﻿name: Deploy Wayfarer Atlas to GitHub Pages
 
 on:
   push:
@@ -15,21 +15,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run build
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: ./dist
-      - id: deployment
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for artifact propagation
+        run: sleep 10
+      - name: Deploy to GitHub Pages
+        id: deployment
         uses: actions/deploy-pages@v4
