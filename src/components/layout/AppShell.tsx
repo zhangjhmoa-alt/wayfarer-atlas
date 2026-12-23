@@ -34,6 +34,8 @@ import { SettingsModal } from '../settings/SettingsModal';
 import { NavigationOverlay } from '../routing/NavigationOverlay';
 import { ExternalPlatformDrawer } from '../common/ExternalPlatformDrawer';
 import { ContextSourceBanner } from '../common/ContextSourceBanner';
+import { ThemeSkinSwitcher } from '../common/ThemeSkinSwitcher';
+import { applyThemeSkinToDocument, useSettingsStore } from '../../stores/useSettingsStore';
 import {
   CinnabarSealIcon,
   ScrollItineraryIcon,
@@ -81,6 +83,10 @@ export const AppShell: React.FC = () => {
   );
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const themeSkin = useSettingsStore((s) => s.settings.themeSkin);
+  useEffect(() => {
+    applyThemeSkinToDocument(themeSkin);
+  }, [themeSkin]);
 
   useEffect(() => {
     const unsub = subscribeExchangeRates(setFxSnapshot);
@@ -315,12 +321,12 @@ export const AppShell: React.FC = () => {
       )}
 
       {isSplitScreen ? (
-        <div className="h-dvh w-screen flex bg-[#F9F7F2] overflow-hidden">
+        <div className="h-dvh w-screen flex wf-bg-canvas overflow-hidden">
           {/* iPad/桌面 极简左侧三栏 Liquid Glass 侧栏 + 朱砂印章「行」 */}
-          <aside className="w-[76px] liquid-glass text-slate-600 flex flex-col items-center py-5 gap-2 border-r border-[#1E3A4C]/12 shrink-0 z-[700]">
+          <aside className="w-[76px] wf-nav-shell flex flex-col items-center py-5 gap-2 border-r shrink-0 z-[700]">
             <div className="flex flex-col items-center gap-1 mb-3" title="行者图志 · Wayfarer Atlas">
               <CinnabarSealIcon className="w-10 h-10 drop-shadow-sm" />
-              <span className="font-serif-cn text-[11px] font-bold text-[#1E3A4C] tracking-widest">
+              <span className="font-serif-cn text-[11px] font-bold tracking-widest opacity-90">
                 行者
               </span>
             </div>
@@ -337,14 +343,14 @@ export const AppShell: React.FC = () => {
                   key={key}
                   onClick={() => handleTabChange(key)}
                   className={`relative w-14 min-h-[52px] px-2 py-2 rounded-2xl flex flex-col items-center justify-center gap-1 transition ${
-                    active ? 'text-white' : 'text-slate-600 hover:bg-[#1E3A4C]/8 hover:text-[#1E3A4C]'
+                    active ? 'text-white' : 'wf-nav-item hover:bg-black/10'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="desktop-nav-pill"
                       transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                      className="absolute inset-0 rounded-2xl bg-[#1E3A4C] shadow-md -z-10"
+                      className="absolute inset-0 rounded-2xl wf-nav-item-active-desktop shadow-md -z-10"
                     />
                   )}
                   <Icon className="w-5 h-5" />
@@ -353,17 +359,18 @@ export const AppShell: React.FC = () => {
               );
             })}
 
-            <div className="mt-auto flex flex-col gap-2">
+            <div className="mt-auto flex flex-col gap-2 items-center">
+              <ThemeSkinSwitcher compact />
               <button
                 onClick={() => setSettingsOpen(true)}
-                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl hover:bg-[#1E3A4C]/10 text-slate-600 flex items-center justify-center transition"
-                title="BYOK 设置与同步"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl hover:bg-black/10 wf-nav-item flex items-center justify-center transition"
+                title="皮肤主题、API 获取指南与同步"
               >
                 <Settings className="w-[18px] h-[18px]" />
               </button>
               <button
                 onClick={toggleRightPanel}
-                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl hover:bg-[#1E3A4C]/10 text-slate-600 flex items-center justify-center transition"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl hover:bg-black/10 wf-nav-item flex items-center justify-center transition"
                 title="展开/收起右侧面板"
               >
                 {isRightPanelOpen ? (
@@ -393,14 +400,14 @@ export const AppShell: React.FC = () => {
 
           {/* 右侧按需平滑展开的 Liquid Glass 分屏面板（1024px 视口自适应不挤压） */}
           <section
-            className={`h-full bg-[#F9F7F2]/96 backdrop-blur-2xl border-l border-[#1E3A4C]/12 overflow-y-auto shrink-0 z-[650] transition-all duration-300 ${
+            className={`h-full wf-bg-canvas backdrop-blur-2xl border-l border-[var(--wf-glass-border)] overflow-y-auto shrink-0 z-[650] transition-all duration-300 ${
               isRightPanelOpen
                 ? 'w-[380px] lg:w-[420px] xl:w-[448px] p-4 lg:p-5 opacity-100'
                 : 'w-0 p-0 opacity-0 border-l-0 overflow-hidden'
             }`}
           >
             {isRightPanelOpen && (
-              <div className="relative min-w-0">
+              <div className="relative min-w-0 wf-mountain-header"><div className="wf-lattice-divider mb-3 rounded-full" />
                 <button
                   onClick={() => setRightPanelOpen(false)}
                   className="absolute right-0 top-0 p-2 rounded-full hover:bg-[#1E3A4C]/10 text-slate-500 hover:text-slate-900 z-10"
@@ -414,7 +421,7 @@ export const AppShell: React.FC = () => {
           </section>
         </div>
       ) : (
-        <div className="h-dvh w-screen relative overflow-hidden bg-[#F9F7F2]">
+        <div className="h-dvh w-screen relative overflow-hidden wf-bg-canvas">
           {!activeNavigation && <TopSearchBar onOpenSettings={() => setSettingsOpen(true)} />}
           <WorldMap
             pois={pois}
@@ -432,7 +439,7 @@ export const AppShell: React.FC = () => {
           <BottomSheet>{renderPanelContent()}</BottomSheet>
 
           {/* iPhone 极简三栏 Liquid Glass 底部导航栏（Framer Motion 液态滑动胶囊） */}
-          <nav className="fixed bottom-0 left-0 right-0 z-[700] liquid-glass border-t border-[#1E3A4C]/10 safe-pb pt-1.5 px-4">
+          <nav className="fixed bottom-0 left-0 right-0 z-[700] wf-nav-shell border-t safe-pb pt-1.5 px-4">
             <div className="grid grid-cols-3 gap-2">
               {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
                 const isSelected =
@@ -443,14 +450,14 @@ export const AppShell: React.FC = () => {
                     key={key}
                     onClick={() => handleTabChange(key)}
                     className={`relative min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-2xl transition ${
-                      isSelected ? 'text-[#1E3A4C] font-bold' : 'text-slate-500'
+                      isSelected ? 'font-bold' : 'opacity-70'
                     }`}
                   >
                     {isSelected && (
                       <motion.span
                         layoutId="mobile-nav-pill"
                         transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                        className="absolute inset-0 rounded-2xl bg-[#1E3A4C]/10 -z-10"
+                        className="absolute inset-0 rounded-2xl wf-nav-item-active-mobile -z-10"
                       />
                     )}
                     <Icon className="w-5 h-5" />

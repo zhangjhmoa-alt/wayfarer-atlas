@@ -226,7 +226,7 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
   return (
     <div className="space-y-4 pb-6">
       <div>
-        <h2 className="text-base font-bold text-slate-900">全交通 8 方式 · 双语站牌与逐向导航</h2>
+        <h2 className="text-base font-bold text-slate-900">出行优选 · 双语站牌与逐向导航</h2>
         <p className="text-xs text-slate-500">OSRM 真实道路逐向指引 · 支持一键进入专注导航模式</p>
       </div>
 
@@ -319,7 +319,7 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
             effectiveSubTab === 'all8' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'
           }`}
         >
-          8 方式对比
+          出行优选对比
         </button>
         <button
           onClick={() => setSubTab('taxi')}
@@ -341,7 +341,7 @@ export const RouteComparePanel: React.FC<RouteComparePanelProps> = ({ pois, trip
         )}
       </div>
 
-      {/* 1. 全部 8 种方式同屏对比 */}
+      {/* 1. 出行优选多方式对比 */}
       {effectiveSubTab === 'all8' && (
         <div className="space-y-2.5">
           {loading && (

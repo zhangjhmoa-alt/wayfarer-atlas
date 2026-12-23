@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
-import { LocateFixed, Layers, Navigation, Sparkles, Info, X } from 'lucide-react';
+import { LocateFixed, Layers, Navigation, Sparkles, Info, X, Plus, Minus } from 'lucide-react';
 import type { FootprintRecord, MapLayerStyle, MemoryAnchor, POI, PoiCategory, Trip } from '../../types';
 import { useAppStore, MY_LOCATION_POI_ID } from '../../stores/useAppStore';
 import { db } from '../../db/schema';
@@ -140,6 +140,47 @@ function MapInteractionBridge({ usesGcj02 }: { usesGcj02: boolean }) {
     }
   }, [map, activeNavigation?.currentStepIndex, Boolean(activeNavigation), usesGcj02]);
 
+  // 修复移动端/平板端容器尺寸变化或旋转后地图大片空白问题
+  useEffect(() => {
+    const container = map.getContainer();
+    const refresh = () => {
+      window.requestAnimationFrame(() => {
+        try {
+          map.invalidateSize({ animate: false });
+        } catch {
+          // ignore
+        }
+      });
+    };
+    const t1 = window.setTimeout(refresh, 180);
+    const t2 = window.setTimeout(refresh, 650);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(refresh);
+      ro.observe(container);
+    }
+    window.addEventListener('orientationchange', refresh);
+    window.addEventListener('resize', refresh);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      ro?.disconnect();
+      window.removeEventListener('orientationchange', refresh);
+      window.removeEventListener('resize', refresh);
+    };
+  }, [map]);
+
+  // 监听来自右侧 + / - 按钮的缩放指令
+  useEffect(() => {
+    const onZoomDelta = (ev: Event) => {
+      const delta = (ev as CustomEvent<number>).detail;
+      if (delta > 0) map.zoomIn(1);
+      else if (delta < 0) map.zoomOut(1);
+    };
+    window.addEventListener('wayfarer:map-zoom', onZoomDelta);
+    return () => window.removeEventListener('wayfarer:map-zoom', onZoomDelta);
+  }, [map]);
+
   return null;
 }
 
@@ -265,8 +306,9 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
   }, [isTrackingGps, setUserLocation, setUserHeading]);
 
   const handleTileError = () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     tileErrCountRef.current += 1;
-    if (tileErrCountRef.current >= 5) {
+    if (tileErrCountRef.current >= 10) {
       tileErrCountRef.current = 0;
       const nextLayer = layerCfg.fallbackTo;
       setMapLayer(nextLayer);
@@ -370,7 +412,13 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
       <MapContainer
         center={toDisplayLatLng(mapCamera.center, usesGcj02)}
         zoom={mapCamera.zoom}
+        minZoom={2}
+        maxZoom={20}
         zoomControl={false}
+        touchZoom={true}
+        scrollWheelZoom={true}
+        doubleClickZoom={true}
+        bounceAtZoomLimits={false}
         className={`w-full h-full z-0 ${layerCfg.muted ? 'wayfarer-muted-tiles' : ''}`}
       >
         <TileLayer
@@ -378,8 +426,11 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
           url={layerCfg.url}
           subdomains={layerCfg.subdomains ?? 'abc'}
           attribution={layerCfg.attribution}
-          detectRetina={true}
-          maxZoom={19}
+          detectRetina={false}
+          maxNativeZoom={layerCfg.maxNativeZoom}
+          maxZoom={20}
+          keepBuffer={4}
+          updateWhenIdle={false}
           eventHandlers={{
             tileerror: handleTileError,
           }}
@@ -388,8 +439,9 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
           <TileLayer
             key={`label-${mapLayer}`}
             url={layerCfg.labelUrl}
-            detectRetina={true}
-            maxZoom={19}
+            detectRetina={false}
+            maxNativeZoom={layerCfg.maxNativeZoom}
+            maxZoom={20}
           />
         )}
         <MapInteractionBridge usesGcj02={usesGcj02} />
@@ -595,7 +647,27 @@ export const WorldMap: React.FC<WorldMapProps> = ({ pois, trip, footprints, memo
 
       {/* 右侧垂直极简毛玻璃快捷工具组（所有点击区 >= 44px） */}
       {!activeNavigation && (
-        <div className="absolute right-3 top-[132px] z-[460] flex flex-col gap-2">
+        <div className="absolute right-3 top-[148px] z-[460] flex flex-col gap-2">
+          <div className="liquid-glass-pill rounded-2xl flex flex-col overflow-hidden">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('wayfarer:map-zoom', { detail: 1 }))}
+              className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-700 hover:text-[var(--wf-primary)] active:bg-black/5 transition border-b border-black/10"
+              title="放大地图"
+              aria-label="放大地图"
+            >
+              <Plus className="w-[18px] h-[18px]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('wayfarer:map-zoom', { detail: -1 }))}
+              className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-700 hover:text-[var(--wf-primary)] active:bg-black/5 transition"
+              title="缩小地图"
+              aria-label="缩小地图"
+            >
+              <Minus className="w-[18px] h-[18px]" />
+            </button>
+          </div>
           <button
             type="button"
             onClick={handleLocateMe}

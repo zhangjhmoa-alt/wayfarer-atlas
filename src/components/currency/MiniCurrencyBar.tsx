@@ -113,15 +113,24 @@ export const MiniCurrencyBar: React.FC<MiniCurrencyBarProps> = () => {
             <ArrowLeftRight className="w-4 h-4" />
           </motion.button>
 
-          <div className="flex-1 min-w-0 flex items-center justify-end gap-1.5">
-            <span className="text-[14px] font-mono tabular-nums-cn font-black text-[#1E3A4C] truncate">
+          <div className="flex-1 min-w-0 flex items-center justify-end gap-1">
+            <span className="text-[14px] font-mono tabular-nums-cn font-black text-[var(--wf-primary)] whitespace-nowrap">
               {toMeta.symbol}
               {formattedOut}
             </span>
-            <span className="text-xs font-semibold text-slate-500 shrink-0">{toCode}</span>
+            <span className="text-[11px] font-semibold text-slate-500 shrink-0">{toCode}</span>
           </div>
 
-          <CredibilityBadge level={snapshot.credibility} compact />
+          {/* 桌面/平板展示完整徽章；手机端用 6px 状态点，避免遮挡右侧换算金额 */}
+          <span className="hidden sm:inline-flex shrink-0">
+            <CredibilityBadge level={snapshot.credibility} compact />
+          </span>
+          <span
+            className={`sm:hidden w-2 h-2 rounded-full shrink-0 ${
+              snapshot.credibility === 'live' ? 'bg-emerald-500' : 'bg-amber-500'
+            }`}
+            title={snapshot.credibility === 'live' ? '实时汇率接口' : '缓存/参考汇率'}
+          />
 
           <button
             type="button"

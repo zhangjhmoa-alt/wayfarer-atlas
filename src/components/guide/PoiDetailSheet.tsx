@@ -209,7 +209,7 @@ export const PoiDetailSheet: React.FC<PoiDetailSheetProps> = ({ poi, allPois, jp
             className="py-2.5 px-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition"
           >
             <Navigation className="w-4 h-4" />
-            查 8 种方式 / 导航
+            出行优选 / 导航
           </button>
         )}
         {navLinks[0] && (

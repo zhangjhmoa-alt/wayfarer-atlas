@@ -2,113 +2,260 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --wa-paper: #F9F7F2;
-  --wa-paper-soft: #F3EFE6;
-  --wa-ink-teal: #1E3A4C;
-  --wa-cinnabar: #B83B32;
-  --wa-celadon: #2E6F68;
-  --wa-amber-warm: #B87B28;
-  --wa-hairline: rgba(30, 58, 76, 0.12);
+/* =========================================================================
+   Wayfarer Atlas V5 — 三套可切换新中式皮肤 + Apple Liquid Glass + 移动端安全区
+   ========================================================================= */
+
+:root,
+:root[data-theme='song_ink'] {
+  /* 方案 A：宋韵宣纸 · 水墨留白 */
+  --wf-bg: #f7f3eb;
+  --wf-surface: #ffffff;
+  --wf-surface-soft: #f2ede2;
+  --wf-ink: #1b3b4b;
+  --wf-primary: #1b3b4b;
+  --wf-accent: #2e6f68;
+  --wf-seal: #b83b32;
+  --wf-gold: #b88b4a;
+  --wf-glass: rgba(249, 246, 239, 0.84);
+  --wf-glass-card: rgba(255, 253, 249, 0.9);
+  --wf-glass-border: rgba(27, 59, 75, 0.14);
+  --wf-nav-bg: rgba(247, 243, 235, 0.88);
+  --wf-nav-border: rgba(27, 59, 75, 0.12);
+  --wf-nav-text: #475569;
+  --wf-nav-active-bg: #1b3b4b;
+  --wf-nav-active-text: #ffffff;
+  --wf-nav-mobile-active-bg: rgba(27, 59, 75, 0.1);
+  --wf-nav-mobile-active-text: #1b3b4b;
+  --wf-mountain-tint: rgba(27, 59, 75, 0.09);
+  --wf-lattice-color: rgba(27, 59, 75, 0.14);
+  --wf-route-main: #1b3b4b;
+  --wf-route-accent: #b83b32;
+}
+
+:root[data-theme='celadon_jade'] {
+  /* 方案 B：青绿千里 · 玉瓷雅金 */
+  --wf-bg: #faf8f4;
+  --wf-surface: #ffffff;
+  --wf-surface-soft: #eef5f2;
+  --wf-ink: #1e4d5c;
+  --wf-primary: #2a6b62;
+  --wf-accent: #1e4d5c;
+  --wf-seal: #c69c53;
+  --wf-gold: #c69c53;
+  --wf-glass: rgba(247, 251, 249, 0.84);
+  --wf-glass-card: rgba(255, 255, 252, 0.92);
+  --wf-glass-border: rgba(42, 107, 98, 0.18);
+  --wf-nav-bg: rgba(244, 249, 246, 0.9);
+  --wf-nav-border: rgba(198, 156, 83, 0.28);
+  --wf-nav-text: #3b5a55;
+  --wf-nav-active-bg: #2a6b62;
+  --wf-nav-active-text: #ffffff;
+  --wf-nav-mobile-active-bg: rgba(42, 107, 98, 0.12);
+  --wf-nav-mobile-active-text: #2a6b62;
+  --wf-mountain-tint: rgba(42, 107, 98, 0.12);
+  --wf-lattice-color: rgba(198, 156, 83, 0.34);
+  --wf-route-main: #2a6b62;
+  --wf-route-accent: #c69c53;
+}
+
+:root[data-theme='ink_lacquer'] {
+  /* 方案 C：黛瓦朱门 · 墨韵撞色 */
+  --wf-bg: #f6f2e9;
+  --wf-surface: #fffdf9;
+  --wf-surface-soft: #efe9dc;
+  --wf-ink: #151d26;
+  --wf-primary: #151d26;
+  --wf-accent: #c43d33;
+  --wf-seal: #c43d33;
+  --wf-gold: #d4a96a;
+  --wf-glass: rgba(246, 242, 233, 0.88);
+  --wf-glass-card: rgba(255, 252, 246, 0.93);
+  --wf-glass-border: rgba(212, 169, 106, 0.32);
+  --wf-nav-bg: rgba(21, 29, 38, 0.95);
+  --wf-nav-border: rgba(212, 169, 106, 0.25);
+  --wf-nav-text: #cbd5e1;
+  --wf-nav-active-bg: #c43d33;
+  --wf-nav-active-text: #ffffff;
+  --wf-nav-mobile-active-bg: rgba(196, 61, 51, 0.22);
+  --wf-nav-mobile-active-text: #f3d5a5;
+  --wf-mountain-tint: rgba(212, 169, 106, 0.14);
+  --wf-lattice-color: rgba(212, 169, 106, 0.36);
+  --wf-route-main: #c43d33;
+  --wf-route-accent: #d4a96a;
 }
 
 @layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    height: 100dvh;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
   html {
-    font-size: 16px;
-    -webkit-text-size-adjust: 100%;
-    background-color: var(--wa-paper);
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+    background-color: var(--wf-bg);
+    color: #0f172a;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
-    margin: 0;
-    padding: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB",
-      "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
     font-size: 15px;
     line-height: 1.55;
-    color: #16232c;
-    background-color: var(--wa-paper);
-    overscroll-behavior: none;
+    background-color: var(--wf-bg);
+    transition: background-color 0.28s ease;
   }
 }
 
-/* 新中式标题衬线字体（离线优雅回退系统宋体） */
+/* 移动端 iOS / Android 安全区工具类（彻底修复搜索栏顶入灵动岛/状态栏） */
+.safe-pt {
+  padding-top: max(env(safe-area-inset-top), 14px);
+}
+
+.safe-pb {
+  padding-bottom: max(env(safe-area-inset-bottom), 10px);
+}
+
+/* 新中式衬线标题（仅用于主标题/城市名/日期头） */
 .font-serif-cn {
-  font-family: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  font-family: 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif;
   letter-spacing: 0.02em;
 }
 
-/* 等宽数字，保证时刻、票价、汇率整齐对齐 */
+/* 等宽数字对齐（票价、时间、汇率） */
 .tabular-nums-cn {
   font-variant-numeric: tabular-nums;
 }
 
-/* Apple Liquid Glass 材质规范 */
-.liquid-glass {
-  background: linear-gradient(
-    135deg,
-    rgba(255, 253, 249, 0.82) 0%,
-    rgba(249, 247, 242, 0.72) 100%
+/* 主题色辅助类 */
+.wf-bg-canvas {
+  background-color: var(--wf-bg);
+}
+
+.wf-text-primary {
+  color: var(--wf-primary);
+}
+
+.wf-bg-primary {
+  background-color: var(--wf-primary);
+  color: #ffffff;
+}
+
+.wf-bg-seal {
+  background-color: var(--wf-seal);
+  color: #ffffff;
+}
+
+.wf-nav-shell {
+  background: var(--wf-nav-bg);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border-color: var(--wf-nav-border);
+  color: var(--wf-nav-text);
+  transition: background-color 0.28s ease, border-color 0.28s ease, color 0.28s ease;
+}
+
+.wf-nav-item {
+  color: var(--wf-nav-text);
+}
+
+.wf-nav-item-active-desktop {
+  background: var(--wf-nav-active-bg);
+  color: var(--wf-nav-active-text);
+}
+
+.wf-nav-item-active-mobile {
+  background: var(--wf-nav-mobile-active-bg);
+  color: var(--wf-nav-mobile-active-text);
+}
+
+/* 新中式远山留白背景纹（用于面板页眉） */
+.wf-mountain-header {
+  position: relative;
+  background-image: radial-gradient(
+      ellipse 80% 60% at 88% 100%,
+      var(--wf-mountain-tint) 0%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 55% 45% at 15% 100%,
+      var(--wf-mountain-tint) 0%,
+      transparent 68%
+    );
+}
+
+/* 新中式极细窗棂分隔线 */
+.wf-lattice-divider {
+  height: 7px;
+  width: 100%;
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--wf-lattice-color) 0px,
+    var(--wf-lattice-color) 10px,
+    transparent 10px,
+    transparent 14px,
+    var(--wf-lattice-color) 14px,
+    var(--wf-lattice-color) 16px,
+    transparent 16px,
+    transparent 20px
   );
-  backdrop-filter: blur(26px) saturate(190%);
-  -webkit-backdrop-filter: blur(26px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-top: 1px solid var(--wf-lattice-color);
+  border-bottom: 1px solid var(--wf-lattice-color);
+  opacity: 0.72;
+}
+
+/* Apple Liquid Glass 液态玻璃组件样式（随皮肤自适应色调） */
+.liquid-glass {
+  background: var(--wf-glass);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  border: 1px solid var(--wf-glass-border);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    0 10px 30px -12px rgba(22, 35, 44, 0.14),
-    0 2px 6px rgba(22, 35, 44, 0.05);
+    0 1px 0 rgba(255, 255, 255, 0.75) inset,
+    0 10px 30px -10px rgba(21, 29, 38, 0.14);
 }
 
 .liquid-glass-card {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.92) 0%,
-    rgba(250, 248, 244, 0.86) 100%
-  );
-  backdrop-filter: blur(20px) saturate(165%);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
-  border: 1px solid rgba(30, 58, 76, 0.1);
+  background: var(--wf-glass-card);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  border: 1px solid var(--wf-glass-border);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 6px 20px -10px rgba(30, 58, 76, 0.12);
+    0 1px 0 rgba(255, 255, 255, 0.85) inset,
+    0 4px 16px -4px rgba(21, 29, 38, 0.08);
 }
 
 .liquid-glass-pill {
-  background: rgba(255, 253, 249, 0.84);
-  backdrop-filter: blur(22px) saturate(185%);
-  -webkit-backdrop-filter: blur(22px) saturate(185%);
-  border: 1px solid rgba(255, 255, 255, 0.78);
+  background: var(--wf-glass-card);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  border: 1px solid var(--wf-glass-border);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 6px 18px -8px rgba(30, 58, 76, 0.18);
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 2px 8px rgba(21, 29, 38, 0.08);
 }
 
 .liquid-glass-dark {
-  background: linear-gradient(
-    135deg,
-    rgba(24, 45, 59, 0.88) 0%,
-    rgba(30, 58, 76, 0.82) 100%
-  );
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 12px 32px -10px rgba(15, 23, 42, 0.35);
+  background: rgba(21, 29, 38, 0.9);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(212, 169, 106, 0.25);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.32);
 }
 
-/* 新中式温润宣纸底 */
-.bg-xuan-paper {
-  background-color: var(--wa-paper);
-}
-
-/* 移动端可触控热区辅助 */
+/* 触控最小热区 44px 辅助类 */
 .touch-target {
   min-height: 44px;
   min-width: 44px;
 }
 
-/* 隐藏横向滚动条 */
+/* 隐藏滚动条 */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -117,26 +264,53 @@
   scrollbar-width: none;
 }
 
-/* Leaflet 弹窗美化：液态玻璃卡片质感 */
+/* Leaflet 地图弹窗液态玻璃化 */
 .leaflet-popup-content-wrapper {
   border-radius: 18px !important;
-  padding: 2px !important;
-  background: rgba(255, 253, 249, 0.94) !important;
-  backdrop-filter: blur(20px) saturate(170%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(170%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.85) !important;
-  box-shadow: 0 14px 34px -10px rgba(30, 58, 76, 0.24) !important;
+  background: var(--wf-glass-card) !important;
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid var(--wf-glass-border);
+  box-shadow: 0 14px 36px -6px rgba(21, 29, 38, 0.22) !important;
+  padding: 2px;
 }
 
 .leaflet-popup-tip {
-  background: rgba(255, 253, 249, 0.94) !important;
+  background: var(--wf-glass-card) !important;
 }
 
 .leaflet-container {
   font-family: inherit !important;
+  background: var(--wf-bg) !important;
+  touch-action: none;
 }
 
-/* 系统减弱动效兼容 */
+/* 低饱和温润底图滤镜 */
+.wayfarer-muted-tiles .leaflet-tile-pane {
+  filter: saturate(0.86) contrast(0.97) brightness(1.01);
+}
+
+/* 实时 GPS 脉冲动画 */
+@keyframes gpsPulse {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+.gps-pulse-ring {
+  animation: gpsPulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* 遵循系统减少动态效果设置 */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -144,6 +318,5 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
   }
 }

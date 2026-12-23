@@ -8,6 +8,11 @@ import type {
   TurnStep,
 } from '../types';
 import { findLayer1RailOption, fetchLayer2OverpassTransitStops } from './freeTransitService';
+import {
+  fetchAmapRealTransitOptions,
+  fetchHereRealTransitOptions,
+  readNavigationApiKeys,
+} from './realTransitApiService';
 
 export const INTERCITY_MIN_DISTANCE_KM = 35;
 
@@ -515,6 +520,18 @@ export async function computeAllTransitOptions(
   const nowStr = new Date().toTimeString().slice(0, 5);
   const googleTransitUrl = buildGoogleTransitUrl(origin.coords, dest.coords);
 
+  // 优先调用用户已配置的真实实时导航 API（国内高德 Web API / 海外 HERE Transit & Routing API）
+  const navKeys = readNavigationApiKeys();
+  const [amapRealOpts, hereRealOpts] = await Promise.all([
+    navKeys.amapApiKey ? fetchAmapRealTransitOptions(origin, dest, navKeys.amapApiKey) : Promise.resolve(null),
+    !navKeys.amapApiKey && navKeys.hereApiKey
+      ? fetchHereRealTransitOptions(origin, dest, navKeys.hereApiKey, currency)
+      : navKeys.hereApiKey
+      ? fetchHereRealTransitOptions(origin, dest, navKeys.hereApiKey, currency)
+      : Promise.resolve(null),
+  ]);
+  const realApiOpts = amapRealOpts ?? hereRealOpts;
+
   // Layer 1：内置核心城市（上海/吉隆坡/大阪/京都）真实轨交拓扑 Dijkstra 寻路
   const layer1Subway = !isIntercity ? findLayer1RailOption(origin, dest, departureTime) : null;
 
@@ -838,7 +855,14 @@ export async function computeAllTransitOptions(
     },
   ];
 
-  return rawOptions.map((opt) => ({
+  // 若真实 API 返回了实时方案，按 mode 替换对应的估算项，确保真实导航优先且不丢失其余方式
+  const mergedOptions = rawOptions.map((fallbackOpt) => {
+    if (!realApiOpts || realApiOpts.length === 0) return fallbackOpt;
+    const realMatch = realApiOpts.find((r) => r.mode === fallbackOpt.mode);
+    return realMatch ?? fallbackOpt;
+  });
+
+  return mergedOptions.map((opt) => ({
     ...opt,
     warnings: validateTransitOption(opt, departureTime, withLargeLuggage),
   }));

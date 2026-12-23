@@ -82,6 +82,7 @@ export interface TileLayerMeta {
   label: string;
   usesGcj02: boolean;
   muted?: boolean;
+  maxNativeZoom: number;
   fallbackTo: MapLayerStyle;
 }
 
@@ -92,6 +93,7 @@ export const TILE_LAYERS: Record<MapLayerStyle, TileLayerMeta> = {
     label: '全球克制底图',
     usesGcj02: false,
     muted: true,
+    maxNativeZoom: 18,
     fallbackTo: 'terrain',
   },
   china_gaode: {
@@ -101,6 +103,7 @@ export const TILE_LAYERS: Record<MapLayerStyle, TileLayerMeta> = {
     label: '中国大陆高清',
     usesGcj02: true,
     muted: true,
+    maxNativeZoom: 18,
     fallbackTo: 'standard',
   },
   terrain: {
@@ -109,6 +112,7 @@ export const TILE_LAYERS: Record<MapLayerStyle, TileLayerMeta> = {
     label: 'OSM 街道',
     usesGcj02: false,
     muted: true,
+    maxNativeZoom: 19,
     fallbackTo: 'china_gaode',
   },
   satellite: {
@@ -119,6 +123,7 @@ export const TILE_LAYERS: Record<MapLayerStyle, TileLayerMeta> = {
     label: '卫星实景',
     usesGcj02: false,
     muted: false,
+    maxNativeZoom: 17,
     fallbackTo: 'standard',
   },
   dark: {
@@ -129,6 +134,7 @@ export const TILE_LAYERS: Record<MapLayerStyle, TileLayerMeta> = {
     label: '暗夜极简',
     usesGcj02: false,
     muted: false,
+    maxNativeZoom: 16,
     fallbackTo: 'standard',
   },
 };

@@ -479,22 +479,32 @@ const BUILTIN_CITY_PACKS: Record<string, { country: string; spots: CitySpotSeed[
   },
 };
 
-function readByokLlmConfig(): { provider: string; apiKey: string; model: string } | null {
+function readByokLlmConfig(): { provider: string; apiKey: string; model: string; baseUrl?: string } | null {
   try {
     const raw = localStorage.getItem('wayfarer_settings_v1');
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { llmProvider?: string; llmApiKey?: string; llmModel?: string };
+    const parsed = JSON.parse(raw) as {
+      llmProvider?: string;
+      llmApiKey?: string;
+      llmModel?: string;
+      llmBaseUrl?: string;
+    };
     if (!parsed.llmApiKey?.trim()) return null;
+    const p = parsed.llmProvider || 'deepseek';
+    const defaultModelMap: Record<string, string> = {
+      gemini: 'gemini-2.0-flash',
+      deepseek: 'deepseek-chat',
+      qwen: 'qwen-plus',
+      zhipu: 'glm-4-flash',
+      openai: 'gpt-4o-mini',
+      openrouter: 'google/gemini-2.0-flash-001',
+      custom: 'gpt-4o-mini',
+    };
     return {
-      provider: parsed.llmProvider || 'gemini',
+      provider: p,
       apiKey: parsed.llmApiKey.trim(),
-      model:
-        parsed.llmModel ||
-        (parsed.llmProvider === 'deepseek'
-          ? 'deepseek-chat'
-          : parsed.llmProvider === 'openai'
-          ? 'gpt-4o-mini'
-          : 'gemini-2.0-flash'),
+      model: parsed.llmModel?.trim() || defaultModelMap[p] || 'deepseek-chat',
+      baseUrl: parsed.llmBaseUrl?.trim() || undefined,
     };
   } catch {
     return null;
@@ -526,7 +536,7 @@ export async function generateSmartTripPlan(
 
 async function tryGenerateViaByokLlm(
   prefs: AIPlanPreferences,
-  cfg: { provider: string; apiKey: string; model: string }
+  cfg: { provider: string; apiKey: string; model: string; baseUrl?: string }
 ): Promise<GeneratedPlanOutput | null> {
   const citySummary = prefs.cities.map((c) => `${c.name}${c.days}天`).join(' → ');
   const constraintText = [prefs.budgetCapCny ? `总预算上限约¥${prefs.budgetCapCny}` : '', prefs.pace ? `节奏:${prefs.pace}` : '', prefs.mobility ? `出行约束:${prefs.mobility}` : ''].filter(Boolean).join('，');
@@ -554,10 +564,15 @@ JSON 结构：
     const data = await res.json();
     text = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
   } else {
-    const endpoint =
-      cfg.provider === 'deepseek'
-        ? 'https://api.deepseek.com/chat/completions'
-        : 'https://api.openai.com/v1/chat/completions';
+    const endpointMap: Record<string, string> = {
+      deepseek: 'https://api.deepseek.com/v1/chat/completions',
+      qwen: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
+      zhipu: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
+      openai: 'https://api.openai.com/v1/chat/completions',
+      openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+      custom: cfg.baseUrl || 'https://api.openai.com/v1/chat/completions',
+    };
+    const endpoint = endpointMap[cfg.provider] || cfg.baseUrl || 'https://api.openai.com/v1/chat/completions';
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {

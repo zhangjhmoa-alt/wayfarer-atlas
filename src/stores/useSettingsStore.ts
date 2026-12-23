@@ -1,12 +1,26 @@
 import { create } from 'zustand';
 import type { CurrencyCode } from '../types';
 
+export type ThemeSkin = 'song_ink' | 'celadon_jade' | 'ink_lacquer';
+
+export type LlmProviderId =
+  | 'gemini'
+  | 'deepseek'
+  | 'qwen'
+  | 'zhipu'
+  | 'openai'
+  | 'openrouter'
+  | 'custom';
+
 export interface UserSettings {
+  themeSkin: ThemeSkin;
   googleMapsApiKey: string;
   amapApiKey: string;
-  llmProvider: 'gemini' | 'openai' | 'deepseek';
+  hereApiKey: string;
+  llmProvider: LlmProviderId;
   llmApiKey: string;
   llmModel: string;
+  llmBaseUrl: string;
   githubGistToken: string;
   githubGistId: string;
   supabaseUrl: string;
@@ -17,11 +31,14 @@ export interface UserSettings {
 const STORAGE_KEY = 'wayfarer_settings_v1';
 
 const DEFAULT_SETTINGS: UserSettings = {
+  themeSkin: 'song_ink',
   googleMapsApiKey: '',
   amapApiKey: '',
-  llmProvider: 'gemini',
+  hereApiKey: '',
+  llmProvider: 'deepseek',
   llmApiKey: '',
-  llmModel: 'gemini-2.0-flash',
+  llmModel: 'deepseek-chat',
+  llmBaseUrl: '',
   githubGistToken: '',
   githubGistId: '',
   supabaseUrl: '',
@@ -29,12 +46,30 @@ const DEFAULT_SETTINGS: UserSettings = {
   defaultCurrency: 'CNY',
 };
 
+export function applyThemeSkinToDocument(skin: ThemeSkin) {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset.theme = skin;
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeColorMeta) {
+    const colorMap: Record<ThemeSkin, string> = {
+      song_ink: '#1B3B4B',
+      celadon_jade: '#2A6B62',
+      ink_lacquer: '#151D26',
+    };
+    themeColorMeta.setAttribute('content', colorMap[skin]);
+  }
+}
+
 function loadInitialSettings(): UserSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const merged: UserSettings = raw
+      ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) }
+      : DEFAULT_SETTINGS;
+    applyThemeSkinToDocument(merged.themeSkin);
+    return merged;
   } catch {
+    applyThemeSkinToDocument(DEFAULT_SETTINGS.themeSkin);
     return DEFAULT_SETTINGS;
   }
 }
@@ -50,6 +85,9 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   updateSettings: (patch) =>
     set((state) => {
       const next = { ...state.settings, ...patch };
+      if (patch.themeSkin) {
+        applyThemeSkinToDocument(patch.themeSkin);
+      }
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -63,6 +101,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     } catch {
       // ignore
     }
+    applyThemeSkinToDocument(DEFAULT_SETTINGS.themeSkin);
     set({ settings: DEFAULT_SETTINGS });
   },
 }));

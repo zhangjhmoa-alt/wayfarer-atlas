@@ -276,7 +276,7 @@ export const TopSearchBar: React.FC<TopSearchBarProps> = ({ onOpenSettings }) =>
   };
 
   return (
-    <div className="absolute top-0 left-0 right-0 z-[500] safe-pt px-3 pointer-events-none">
+    <div className="absolute top-0 left-0 right-0 z-[520] safe-pt px-3 pt-3 sm:pt-3 pointer-events-none">
       <div className="max-w-xl mx-auto pointer-events-auto space-y-2">
         <form
           onSubmit={handleSearch}

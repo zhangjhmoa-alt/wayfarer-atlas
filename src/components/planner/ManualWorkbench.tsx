@@ -817,7 +817,7 @@ export const ManualWorkbench: React.FC<ManualWorkbenchProps> = ({
       openingHoursText: '09:00 - 18:00（点击详情核对实时营业时间）',
       closedDays: [],
       ratings: [{ platform: 'google', label: '已落图坐标', isLocalBias: true }],
-      highlights: ['已自动接入全交通 8 方式路线与周边美食推荐'],
+      highlights: ['已自动接入出行优选路线与周边美食推荐'],
       pitfallWarnings: [],
     };
     await db.pois.put(newPoi);

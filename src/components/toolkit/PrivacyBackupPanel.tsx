@@ -22,6 +22,16 @@ import {
   type LocalStorageStats,
 } from '../../db/backupSync';
 import { useOfflineStatus } from '../../hooks/useOfflineStatus';
+import { useAppStore } from '../../stores/useAppStore';
+import {
+  OFFLINE_PRESET_REGIONS,
+  clearOfflineTileCache,
+  downloadTilesToOfflineCache,
+  enumerateRegionTileUrls,
+  getOfflineTileCacheStats,
+  type OfflineDownloadProgress,
+  type OfflinePresetRegion,
+} from '../../services/offlineMapService';
 
 interface PrivacyBackupPanelProps {
   onOpenSettings?: () => void;
@@ -42,10 +52,52 @@ export const PrivacyBackupPanel: React.FC<PrivacyBackupPanelProps> = ({ onOpenSe
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [warming, setWarming] = useState(false);
   const [confirmKey, setConfirmKey] = useState<ClearableModuleKey | null>(null);
+  const mapCamera = useAppStore((s) => s.mapCamera);
+  const mapLayer = useAppStore((s) => s.mapLayer);
+  const [tileStats, setTileStats] = useState<{ tileCount: number; estimatedMb: number }>({
+    tileCount: 0,
+    estimatedMb: 0,
+  });
+  const [downloadingLabel, setDownloadingLabel] = useState<string | null>(null);
+  const [dlProgress, setDlProgress] = useState<OfflineDownloadProgress | null>(null);
 
   const refreshStats = async () => {
-    const s = await getLocalStorageStats();
+    const [s, ts] = await Promise.all([getLocalStorageStats(), getOfflineTileCacheStats()]);
     setStats(s);
+    setTileStats({ tileCount: ts.tileCount, estimatedMb: ts.estimatedMb });
+  };
+
+  const handleDownloadOfflineMap = async (label: string, urls: string[]) => {
+    if (downloadingLabel) return;
+    setDownloadingLabel(label);
+    setDlProgress({ done: 0, total: urls.length, succeeded: 0, failed: 0 });
+    try {
+      const res = await downloadTilesToOfflineCache(urls, (p) => setDlProgress(p));
+      setStatusMsg(
+        `✅ 「${label}」离线地图已缓存 ${res.succeeded}/${res.total} 张瓦片，断网后可直接缩放浏览！`
+      );
+      await refreshStats();
+    } finally {
+      setDownloadingLabel(null);
+      setDlProgress(null);
+    }
+  };
+
+  const handleDownloadPreset = (region: OfflinePresetRegion) => {
+    const urls = enumerateRegionTileUrls(
+      region.center,
+      region.radiusKm,
+      region.layer,
+      region.minZoom,
+      region.maxZoom,
+      200
+    );
+    handleDownloadOfflineMap(region.label, urls);
+  };
+
+  const handleDownloadCurrentViewport = () => {
+    const urls = enumerateRegionTileUrls(mapCamera.center, 7, mapLayer, 11, 14, 180);
+    handleDownloadOfflineMap('当前地图视野', urls);
   };
 
   useEffect(() => {
@@ -139,8 +191,78 @@ export const PrivacyBackupPanel: React.FC<PrivacyBackupPanelProps> = ({ onOpenSe
             <li>✅ 离线可用：全部行程时间轴、上海/马来西亚/关西核验 POI 与轨交拓扑</li>
             <li>✅ 离线可用：生存卡签证与紧急电话、6 场景双语语音、电子票夹与行李清单</li>
             <li>✅ 离线可用：真实足迹记录、本地相册照片与上次缓存的汇率快照</li>
-            <li>⚠️ 需联网刷新：Open-Meteo 7 天天气、OSM 实时周边检索、新区域地图瓦片</li>
+            <li>✅ 离线可用：已预下载区域的离线地图瓦片（当前已缓存 {tileStats.tileCount} 张 · 约 {tileStats.estimatedMb} MB）</li>
+            <li>⚠️ 需联网刷新：首次查询的新区域实时天气与在线实时公交接口</li>
           </ul>
+        </div>
+
+        {/* 离线地图区域预下载器 */}
+        <div className="rounded-xl bg-white border border-[var(--wf-glass-border)] p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="font-bold text-[var(--wf-ink)]">离线地图包下载（断网照样看图缩放）</div>
+              <div className="text-[11px] text-slate-500">
+                已缓存 {tileStats.tileCount} 张地图瓦片（约 {tileStats.estimatedMb} MB）
+              </div>
+            </div>
+            {tileStats.tileCount > 0 && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await clearOfflineTileCache();
+                  setStatusMsg('✅ 已清空离线地图瓦片缓存');
+                  await refreshStats();
+                }}
+                className="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-bold"
+              >
+                清空瓦片
+              </button>
+            )}
+          </div>
+
+          {downloadingLabel && dlProgress && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--wf-primary)]">
+                <span>正在缓存「{downloadingLabel}」离线地图...</span>
+                <span className="tabular-nums-cn">
+                  {dlProgress.done} / {dlProgress.total}
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full bg-[var(--wf-primary)] transition-all duration-150"
+                  style={{
+                    width: `${Math.round((dlProgress.done / Math.max(1, dlProgress.total)) * 100)}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            disabled={Boolean(downloadingLabel) || isOffline}
+            onClick={handleDownloadCurrentViewport}
+            className="w-full py-2 rounded-xl bg-[var(--wf-primary)] text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            一键缓存当前地图视野（周边 7km · 街道级）
+          </button>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {OFFLINE_PRESET_REGIONS.map((reg) => (
+              <button
+                key={reg.id}
+                type="button"
+                disabled={Boolean(downloadingLabel) || isOffline}
+                onClick={() => handleDownloadPreset(reg)}
+                className="p-2 rounded-xl bg-[var(--wf-surface-soft)] hover:bg-black/5 border border-[var(--wf-glass-border)] text-left disabled:opacity-50 transition"
+              >
+                <div className="font-bold text-[11px] text-[var(--wf-ink)]">{reg.label}</div>
+                <div className="text-[10px] text-slate-500 truncate">{reg.subtitle}</div>
+              </button>
+            ))}
+          </div>
         </div>
 
         <button
